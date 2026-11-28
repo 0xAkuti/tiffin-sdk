@@ -7,18 +7,18 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unit tests
         run: cargo test --workspace --locked
-      - name: Install cargo-bao and the Xous target
+      - name: Install cargo-tiffin and the Xous target
         run: |
-          cargo install --locked --path cargo-bao
-          cargo bao setup
+          cargo install --locked --path cargo-tiffin
+          cargo tiffin setup
       - name: The device crate builds for the device
-        run: cargo build --locked -p bao-app --target riscv32imac-unknown-xous-elf --release
+        run: cargo build --locked -p tiffin-app --target riscv32imac-unknown-xous-elf --release
       - name: A new app builds, signs, checks and verifies
         run: |
-          cargo bao keygen --out "$RUNNER_TEMP/dev.key"
-          export BAO_DEVELOPER_KEY_FILE="$RUNNER_TEMP/dev.key"
-          cargo bao new "$RUNNER_TEMP/hello" --id com.example.hello --sdk-path .
+          cargo tiffin keygen --out "$RUNNER_TEMP/dev.key"
+          export TIFFIN_DEVELOPER_KEY_FILE="$RUNNER_TEMP/dev.key"
+          cargo tiffin new "$RUNNER_TEMP/hello" --id com.example.hello --sdk-path .
           cd "$RUNNER_TEMP/hello"
-          cargo bao build
-          cargo bao info target/bao/hello-0.1.0.baopkg
-          cargo bao verify target/bao/hello-0.1.0.baopkg
+          cargo tiffin build
+          cargo tiffin info target/tiffin/hello-0.1.0.tiffin
+          cargo tiffin verify target/tiffin/hello-0.1.0.tiffin

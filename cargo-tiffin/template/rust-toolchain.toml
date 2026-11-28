@@ -1,0 +1,3 @@
+# The Xous std library is built for exactly this compiler (`cargo tiffin setup` installs it).
+[toolchain]
+channel = "1.98.1"

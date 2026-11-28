@@ -1,6 +1,6 @@
 # Developer guide
 
-A Bao app is a small Rust program that runs on the device, next to other apps it doesn't
+A Tiffin app is a small Rust program that runs on the device, next to other apps it doesn't
 trust and that don't trust it. The device gives it four things, and nothing else:
 
 - **Its identity**, computed from your developer key and the app id. Every version of your app
@@ -17,18 +17,18 @@ Apps can't see each other's memory, keys or frames, and can't get system permiss
 
 ## Setup
 
-You need Rust (rustup) and, to install on a device, the `bao` CLI.
+You need Rust (rustup) and, to install on a device, the `tiffin` CLI.
 
 ```sh
-cargo install --git https://github.com/0xAkuti/bao-sdk cargo-bao
-cargo bao setup        # installs rustc 1.98.1 and the Xous std library (checked by SHA-256)
-cargo bao keygen       # ~/.config/bao/developer.key
-pipx install git+https://github.com/0xAkuti/bao        # the bao CLI, for the device
+cargo install --git https://github.com/0xAkuti/tiffin-sdk cargo-tiffin
+cargo tiffin setup        # installs rustc 1.98.1 and the Xous std library (checked by SHA-256)
+cargo tiffin keygen       # ~/.config/tiffin/developer.key
+pipx install git+https://github.com/0xAkuti/tiffin        # the tiffin CLI, for the device
 ```
 
 No Rust on the machine? The builder image has it all:
-`docker build -t bao-sdk docker/` in this repository, then
-`docker run --rm -v "$PWD:/app" -v ~/.config/bao:/keys:ro -e BAO_DEVELOPER_KEY_FILE=/keys/developer.key bao-sdk cargo bao build`.
+`docker build -t tiffin-sdk docker/` in this repository, then
+`docker run --rm -v "$PWD:/app" -v ~/.config/tiffin:/keys:ro -e TIFFIN_DEVELOPER_KEY_FILE=/keys/developer.key tiffin-sdk cargo tiffin build`.
 
 **Your developer key is your apps.** Every release must be signed with the same key: a
 release signed by another key is another app, with no access to your users' existing keys
@@ -37,12 +37,12 @@ and sealed data. Back it up, and keep it secret: whoever has it can publish upda
 ## A new app
 
 ```sh
-cargo bao new notes --id com.example.notes
+cargo tiffin new notes --id com.example.notes
 ```
 
 ```
 notes/
-  Cargo.toml                    [package.metadata.bao]: id, permissions, host tool
+  Cargo.toml                    [package.metadata.tiffin]: id, permissions, host tool
   rust-toolchain.toml           rustc 1.98.1 (the Xous std library is built for it)
   src/main.rs                   the app
   host/notes.py                 a host program that talks to it
@@ -58,14 +58,14 @@ version = "0.1.0"
 description = "Notes only this device can read"   # shown to people installing it
 
 [dependencies]
-bao-app = { git = "https://github.com/0xAkuti/bao-sdk" }
+tiffin-app = { git = "https://github.com/0xAkuti/tiffin-sdk" }
 
-[package.metadata.bao]
+[package.metadata.tiffin]
 id = "com.example.notes"              # unique; reverse-DNS of a name you control
 permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence
 # app-version = 7                     # default: MAJOR*1000000 + MINOR*1000 + PATCH
 
-[package.metadata.bao.host-tool]      # optional: what users need on the computer
+[package.metadata.tiffin.host-tool]      # optional: what users need on the computer
 name = "notes-cli"
 install = "pipx install notes-cli"
 url = "https://example.com/notes"
@@ -82,7 +82,7 @@ Ask only for what the app needs: people see the list before they install.
 ## The API
 
 ```rust
-use bao_app::{App, KeyError};
+use tiffin_app::{App, KeyError};
 
 fn handle(app: &App, request: &[u8]) -> Vec<u8> {
     match request.first() {
@@ -100,7 +100,7 @@ fn handle(app: &App, request: &[u8]) -> Vec<u8> {
 }
 
 fn main() -> ! {
-    let app = bao_app::init();   // logging, connections; logs the verified identity
+    let app = tiffin_app::init();   // logging, connections; logs the verified identity
     app.serve(handle)            // answers every frame, zeroes payloads and answers after use
 }
 ```
@@ -123,52 +123,52 @@ never reach an impostor that took the same app id.
 
 Anything else from Rust's std works as on any Xous program (threads, `std::time`,
 collections); the crates.io ecosystem works if it builds for `riscv32imac-unknown-xous-elf`.
-`bao-app` has no file system, network or randomness calls yet.
+`tiffin-app` has no file system, network or randomness calls yet.
 
 ## Build, try, debug
 
 ```sh
-cargo bao build                # release build, signed, packaged; checks itself
-bao install target/bao/notes-0.1.0.baopkg --ram    # until the next reboot, no owner needed
-bao send com.example.notes 01   # one raw frame
-bao install target/bao/notes-0.1.0.baopkg          # keep it (asks to set up the owner once)
+cargo tiffin build                # release build, signed, packaged; checks itself
+tiffin install target/tiffin/notes-0.1.0.tiffin --ram    # until the next reboot, no owner needed
+tiffin send com.example.notes 01   # one raw frame
+tiffin install target/tiffin/notes-0.1.0.tiffin          # keep it (asks to set up the owner once)
 ```
 
-`cargo bao build` refuses system permissions and images over 256 KB (keep `lto` and
+`cargo tiffin build` refuses system permissions and images over 256 KB (keep `lto` and
 `opt-level = "s"`). `log::info!` output goes to the device's console.
 
 ## Host programs
 
-Programs on the computer talk to your app with frames. In Python, `baolib` comes with the
-bao CLI and finds the device:
+Programs on the computer talk to your app with frames. In Python, `tiffinlib` comes with the
+tiffin CLI and finds the device:
 
 ```python
-import baolib
-dev = baolib.Transport()
+import tiffinlib
+dev = tiffinlib.Transport()
 answer = dev.request("com.example.notes", b"\x01" + b"buy milk")
 ```
 
-Other languages: the frame format and the USB interface are in Bao `docs/usb-router.md`
+Other languages: the frame format and the USB interface are in Tiffin `docs/usb-router.md`
 (64-byte HID reports on the interface with usage page 0xFF42).
 
 ## Release
 
-1. Add the repository secret `BAO_DEVELOPER_KEY` with the contents of your key file.
+1. Add the repository secret `TIFFIN_DEVELOPER_KEY` with the contents of your key file.
 2. Bump `version` in `Cargo.toml`, commit, `git tag v0.2.0 && git push --tags`.
 
 The workflow builds with `--locked` (commit `Cargo.lock`), checks that the tag matches the
-version, signs, and attaches `notes-0.2.0.baopkg` to a GitHub release. Users run
-`bao install github:you/notes` the first time and `bao update` after that. The device keeps
+version, signs, and attaches `notes-0.2.0.tiffin` to a GitHub release. Users run
+`tiffin install github:you/notes` the first time and `tiffin update` after that. The device keeps
 the app's keys across versions and refuses to go back to an older version.
 
-Several apps in one repository: give each its own package with `[package.metadata.bao]`;
-`cargo bao build` builds them all (or `-p NAME`). Tag as you like and drop `--tag`, or use
+Several apps in one repository: give each its own package with `[package.metadata.tiffin]`;
+`cargo tiffin build` builds them all (or `-p NAME`). Tag as you like and drop `--tag`, or use
 `NAME-vX.Y.Z` tags with `-p NAME`; users pick one with `github:you/repo#NAME`.
 
-**App indexes** make apps findable by name (`bao search`, `bao install notes`). An index is a
-JSON file anyone can host; `cargo bao index --source github:you/notes target/bao/*.baopkg`
+**App indexes** make apps findable by name (`tiffin search`, `tiffin install notes`). An index is a
+JSON file anyone can host; `cargo tiffin index --source github:you/notes target/tiffin/*.tiffin`
 writes the entries, including your developer key: an index vouches for who the developer of
-each app is, and `bao` refuses a package signed by anyone else.
+each app is, and `tiffin` refuses a package signed by anyone else.
 
 ## Verifiable builds
 
@@ -177,7 +177,7 @@ Anyone can check that a release is built from the source it claims:
 
 ```sh
 git clone https://github.com/you/notes && cd notes && git checkout v0.2.0
-cargo bao verify ~/Downloads/notes-0.2.0.baopkg
+cargo tiffin verify ~/Downloads/notes-0.2.0.tiffin
 # same code: this source builds exactly the code the developer signed
 ```
 

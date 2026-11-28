@@ -1,28 +1,28 @@
-//! cargo-bao: create, build, sign and package Bao apps (bao-sdk `docs/developer-guide.md`).
+//! cargo-tiffin: create, build, sign and package Tiffin apps (tiffin-sdk `docs/developer-guide.md`).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use bao_package::{hex, HostTool, Meta, Package};
+use tiffin_package::{hex, HostTool, Meta, Package};
 use ed25519_dalek::SigningKey;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 const USAGE: &str = "\
-cargo bao: make Bao apps
+cargo tiffin: make Tiffin apps
 
-    cargo bao new PATH [--id APP_ID]    a new app project (with a release workflow)
-    cargo bao setup                     install the Rust toolchain and the Xous target
-    cargo bao keygen [--out FILE]       your developer key (signs every release; back it up)
-    cargo bao build [-p PACKAGE]... [--locked] [--tag TAG]
-                                        build, sign and package: target/bao/NAME-VERSION.baopkg
-    cargo bao verify PKG [-p PACKAGE]   rebuild here and compare the code with a package
-    cargo bao info PKG                  show and check a package
-    cargo bao index --source SOURCE PKG...
+    cargo tiffin new PATH [--id APP_ID]    a new app project (with a release workflow)
+    cargo tiffin setup                     install the Rust toolchain and the Xous target
+    cargo tiffin keygen [--out FILE]       your developer key (signs every release; back it up)
+    cargo tiffin build [-p PACKAGE]... [--locked] [--tag TAG]
+                                        build, sign and package: target/tiffin/NAME-VERSION.tiffin
+    cargo tiffin verify PKG [-p PACKAGE]   rebuild here and compare the code with a package
+    cargo tiffin info PKG                  show and check a package
+    cargo tiffin index --source SOURCE PKG...
                                         index entries for packages (an app list people can search)
 
-Developer key: $BAO_DEVELOPER_KEY (64 hex digits, e.g. a CI secret), else the file
-$BAO_DEVELOPER_KEY_FILE, else ~/.config/bao/developer.key.";
+Developer key: $TIFFIN_DEVELOPER_KEY (64 hex digits, e.g. a CI secret), else the file
+$TIFFIN_DEVELOPER_KEY_FILE, else ~/.config/tiffin/developer.key.";
 
 /// Rust release the Xous std sysroot is built for, its download and its SHA-256.
 const RUST_VERSION: &str = "1.98.1";
@@ -30,15 +30,15 @@ const SYSROOT_URL: &str =
     "https://github.com/betrusted-io/rust/releases/download/1.98.1.2/riscv32imac-unknown-xous_1.98.1.zip";
 const SYSROOT_SHA256: &str = "e33e056f8d2d8d7d7d86fdb960f82efa29208556f13f387138567824eca8055a";
 const TARGET: &str = "riscv32imac-unknown-xous-elf";
-/// Where `cargo bao new` gets the SDK from until it is on crates.io.
-const SDK_GIT: &str = "https://github.com/0xAkuti/bao-sdk";
+/// Where `cargo tiffin new` gets the SDK from until it is on crates.io.
+const SDK_GIT: &str = "https://github.com/0xAkuti/tiffin-sdk";
 
 type Res<T> = Result<T, String>;
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(|s| s.as_str()) == Some("bao") {
-        args.remove(0); // run as `cargo bao`
+    if args.first().map(|s| s.as_str()) == Some("tiffin") {
+        args.remove(0); // run as `cargo tiffin`
     }
     let r = match args.first().map(|s| s.as_str()) {
         Some("new") => cmd_new(&args[1..]),
@@ -49,7 +49,7 @@ fn main() -> ExitCode {
         Some("info") => cmd_info(&args[1..]),
         Some("index") => cmd_index(&args[1..]),
         Some("-V" | "--version") => {
-            println!("cargo-bao {}", env!("CARGO_PKG_VERSION"));
+            println!("cargo-tiffin {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         _ => {
@@ -60,7 +60,7 @@ fn main() -> ExitCode {
     match r {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("cargo bao: {e}");
+            eprintln!("cargo tiffin: {e}");
             ExitCode::FAILURE
         }
     }
@@ -138,14 +138,14 @@ const TEMPLATE: &[(&str, &str)] = &[
 
 fn cmd_new(a: &[String]) -> Res<()> {
     let a = parse_args(a, &["--id", "--sdk-path"], &[])?;
-    let [path] = a.pos.as_slice() else { return Err("usage: cargo bao new PATH [--id APP_ID]".into()) };
+    let [path] = a.pos.as_slice() else { return Err("usage: cargo tiffin new PATH [--id APP_ID]".into()) };
     let dir = Path::new(path);
     let name = dir.file_name().and_then(|n| n.to_str()).ok_or("bad path")?.to_string();
-    if !bao_package::valid_name(&name) {
+    if !tiffin_package::valid_name(&name) {
         return Err(format!("{name:?}: an app name is letters, digits, - and _"));
     }
     let id = a.get("--id").map(str::to_string).unwrap_or_else(|| format!("com.example.{}", name.to_lowercase().replace('_', "-")));
-    if !bao_manifest::valid_app_id(id.as_bytes()) {
+    if !tiffin_manifest::valid_app_id(id.as_bytes()) {
         return Err(format!("app id {id:?}: want 1-64 characters of a-z 0-9 . - (e.g. com.example.hello)"));
     }
     if dir.exists() {
@@ -153,17 +153,17 @@ fn cmd_new(a: &[String]) -> Res<()> {
     }
     let dep = match a.get("--sdk-path") {
         Some(p) => {
-            let p = std::fs::canonicalize(p).map_err(|e| format!("{p}: {e}"))?.join("crates/bao-app");
+            let p = std::fs::canonicalize(p).map_err(|e| format!("{p}: {e}"))?.join("crates/tiffin-app");
             format!("{{ path = {:?} }}", p.display().to_string())
         }
         None => format!("{{ git = \"{SDK_GIT}\" }}"),
     };
-    let install = format!("--git {SDK_GIT} cargo-bao");
+    let install = format!("--git {SDK_GIT} cargo-tiffin");
     let fill = |s: &str| {
         s.replace("@@name@@", &name)
             .replace("@@id@@", &id)
-            .replace("@@bao_app_dep@@", &dep)
-            .replace("@@cargo_bao_install@@", &install)
+            .replace("@@tiffin_app_dep@@", &dep)
+            .replace("@@cargo_tiffin_install@@", &install)
     };
     for (rel, text) in TEMPLATE {
         let f = dir.join(fill(rel));
@@ -175,9 +175,9 @@ fn cmd_new(a: &[String]) -> Res<()> {
     }
     println!("Created {path}: app {id}");
     if id.starts_with("com.example.") {
-        println!("  set your own app id in Cargo.toml [package.metadata.bao] before the first release");
+        println!("  set your own app id in Cargo.toml [package.metadata.tiffin] before the first release");
     }
-    println!("Next:\n  cd {path}\n  cargo bao setup     # once per computer\n  cargo bao keygen    # once per developer\n  cargo bao build\n  bao install target/bao/{name}-0.1.0.baopkg");
+    println!("Next:\n  cd {path}\n  cargo tiffin setup     # once per computer\n  cargo tiffin keygen    # once per developer\n  cargo tiffin build\n  tiffin install target/tiffin/{name}-0.1.0.tiffin");
     Ok(())
 }
 
@@ -221,7 +221,7 @@ fn cmd_setup() -> Res<()> {
         return Ok(());
     }
     println!("downloading the Xous std library for rustc {RUST_VERSION}");
-    let tmp = std::env::temp_dir().join(format!("bao-xous-sysroot-{}.zip", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("tiffin-xous-sysroot-{}.zip", std::process::id()));
     run(Command::new("curl").args(["-fL", "--retry", "3", "-o"]).arg(&tmp).arg(SYSROOT_URL))?;
     let zip_bytes = std::fs::read(&tmp).map_err(|e| e.to_string())?;
     std::fs::remove_file(&tmp).ok();
@@ -241,21 +241,21 @@ fn cmd_setup() -> Res<()> {
 // --- keys ---
 
 fn default_key_file() -> PathBuf {
-    if let Some(f) = std::env::var_os("BAO_DEVELOPER_KEY_FILE") {
+    if let Some(f) = std::env::var_os("TIFFIN_DEVELOPER_KEY_FILE") {
         return PathBuf::from(f);
     }
     let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".config"));
-    base.join("bao").join("developer.key")
+    base.join("tiffin").join("developer.key")
 }
 
 fn developer_key() -> Res<(SigningKey, String)> {
-    if let Ok(k) = std::env::var("BAO_DEVELOPER_KEY") {
-        return Ok((bao_package::read_key_hex(&k).map_err(|e| format!("$BAO_DEVELOPER_KEY: {e}"))?, "$BAO_DEVELOPER_KEY".into()));
+    if let Ok(k) = std::env::var("TIFFIN_DEVELOPER_KEY") {
+        return Ok((tiffin_package::read_key_hex(&k).map_err(|e| format!("$TIFFIN_DEVELOPER_KEY: {e}"))?, "$TIFFIN_DEVELOPER_KEY".into()));
     }
     let f = default_key_file();
     let text = std::fs::read_to_string(&f)
-        .map_err(|_| format!("no developer key ({}); create one with `cargo bao keygen`", f.display()))?;
-    Ok((bao_package::read_key_hex(&text).map_err(|e| format!("{}: {e}", f.display()))?, f.display().to_string()))
+        .map_err(|_| format!("no developer key ({}); create one with `cargo tiffin keygen`", f.display()))?;
+    Ok((tiffin_package::read_key_hex(&text).map_err(|e| format!("{}: {e}", f.display()))?, f.display().to_string()))
 }
 
 fn cmd_keygen(a: &[String]) -> Res<()> {
@@ -308,9 +308,9 @@ fn workspace() -> Res<Workspace> {
     let m: Value = serde_json::from_str(&out).map_err(|e| e.to_string())?;
     let mut apps = Vec::new();
     for p in m["packages"].as_array().cloned().unwrap_or_default() {
-        let Some(b) = p.get("metadata").and_then(|m| m.get("bao")) else { continue };
+        let Some(b) = p.get("metadata").and_then(|m| m.get("tiffin")) else { continue };
         let package = s(&p, "name");
-        let err = |e: String| format!("{package}: [package.metadata.bao] {e}");
+        let err = |e: String| format!("{package}: [package.metadata.tiffin] {e}");
         let bins: Vec<String> = p["targets"]
             .as_array()
             .into_iter()
@@ -322,17 +322,17 @@ fn workspace() -> Res<Workspace> {
         let version = s(&p, "version");
         let app_version = match b.get("app-version") {
             Some(v) => v.as_u64().filter(|&v| v > 0 && v <= u32::MAX as u64).ok_or_else(|| err("app-version: want 1..2^32".into()))? as u32,
-            None => bao_package::app_version(&version).map_err(err)?,
+            None => tiffin_package::app_version(&version).map_err(err)?,
         };
         let perms: Vec<String> = match b.get("permissions") {
             Some(Value::Array(a)) => a.iter().map(|v| v.as_str().unwrap_or("?").to_string()).collect(),
             None => Vec::new(),
             _ => return Err(err("permissions: want a list of names".into())),
         };
-        let permissions = bao_package::parse_perms(&perms).map_err(err)?;
+        let permissions = tiffin_package::parse_perms(&perms).map_err(err)?;
         let host_tool = b.get("host-tool").map(|h| HostTool { name: s(h, "name"), install: s(h, "install"), url: s(h, "url") });
         let meta = Meta {
-            format: bao_package::FORMAT,
+            format: tiffin_package::FORMAT,
             name: bin.clone(),
             app_id: s(b, "id"),
             version,
@@ -342,7 +342,7 @@ fn workspace() -> Res<Workspace> {
             repository: s(&p, "repository"),
             license: s(&p, "license"),
             host_tool,
-            built_with: format!("cargo-bao {}", env!("CARGO_PKG_VERSION")),
+            built_with: format!("cargo-tiffin {}", env!("CARGO_PKG_VERSION")),
         };
         if meta.app_id.is_empty() {
             return Err(err("needs id = \"com.example.app\"".into()));
@@ -354,14 +354,14 @@ fn workspace() -> Res<Workspace> {
 
 fn select<'a>(ws: &'a Workspace, names: &[String]) -> Res<Vec<&'a AppPkg>> {
     if ws.apps.is_empty() {
-        return Err("no package here has [package.metadata.bao] (cargo bao new makes one)".into());
+        return Err("no package here has [package.metadata.tiffin] (cargo tiffin new makes one)".into());
     }
     if names.is_empty() {
         return Ok(ws.apps.iter().collect());
     }
     names
         .iter()
-        .map(|n| ws.apps.iter().find(|a| &a.package == n).ok_or_else(|| format!("no Bao app package {n}")))
+        .map(|n| ws.apps.iter().find(|a| &a.package == n).ok_or_else(|| format!("no Tiffin app package {n}")))
         .collect()
 }
 
@@ -370,7 +370,7 @@ fn select<'a>(ws: &'a Workspace, names: &[String]) -> Res<Vec<&'a AppPkg>> {
 fn compile(ws: &Workspace, app: &AppPkg, locked: bool) -> Res<Vec<u8>> {
     let root = sysroot()?;
     if !target_installed(&root) {
-        return Err(format!("the {TARGET} target is not installed; run `cargo bao setup`"));
+        return Err(format!("the {TARGET} target is not installed; run `cargo tiffin setup`"));
     }
     let cargo_home = std::env::var_os("CARGO_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".cargo"));
     let remap = |from: &Path, to: &str| format!("\"--remap-path-prefix={}={to}\"", from.display());
@@ -399,10 +399,10 @@ fn describe(p: &Package) {
     println!("  identity    {}", hex(&p.identity()[..8]));
     println!("  code hash   {}", hex(&m.code_hash[..8]));
     println!("  image       {} bytes", p.image.len());
-    let names = bao_package::perm_names(m.permissions);
+    let names = tiffin_package::perm_names(m.permissions);
     println!("  permissions {}", if names.is_empty() { "none".to_string() } else { names.join(", ") });
     for n in names {
-        println!("    {n}: {}", bao_package::perm_help(n));
+        println!("    {n}: {}", tiffin_package::perm_help(n));
     }
     if let Some(h) = &p.meta.host_tool {
         println!("  host tool   {}{}{}", h.name, if h.install.is_empty() { String::new() } else { format!(" ({})", h.install) },
@@ -426,13 +426,13 @@ fn cmd_build(a: &[String]) -> Res<()> {
         }
     }
     let (key, key_src) = developer_key()?;
-    let out_dir = a.get("--out-dir").map(PathBuf::from).unwrap_or_else(|| ws.target_dir.join("bao"));
+    let out_dir = a.get("--out-dir").map(PathBuf::from).unwrap_or_else(|| ws.target_dir.join("tiffin"));
     std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     for app in apps {
         let elf = compile(&ws, app, a.has("--locked"))?;
         let p = Package::build(&key, app.meta.clone(), app.permissions, elf).map_err(|e| format!("{}: {e}", app.package))?;
         p.check().map_err(|e| format!("{}: self-check failed: {e}", app.package))?;
-        let out = out_dir.join(format!("{}-{}.baopkg", app.bin, app.meta.version));
+        let out = out_dir.join(format!("{}-{}.tiffin", app.bin, app.meta.version));
         std::fs::write(&out, p.to_zip()?).map_err(|e| format!("{}: {e}", out.display()))?;
         println!("{}: signed with {key_src}", out.display());
         describe(&p);
@@ -447,7 +447,7 @@ fn read_package(path: &str) -> Res<Package> {
 
 fn cmd_verify(a: &[String]) -> Res<()> {
     let a = parse_args(a, &["-p", "--package"], &["--locked"])?;
-    let [path] = a.pos.as_slice() else { return Err("usage: cargo bao verify PKG [-p PACKAGE]".into()) };
+    let [path] = a.pos.as_slice() else { return Err("usage: cargo tiffin verify PKG [-p PACKAGE]".into()) };
     let pkg = read_package(path)?;
     let ws = workspace()?;
     let mut names = a.all("-p");
@@ -460,8 +460,8 @@ fn cmd_verify(a: &[String]) -> Res<()> {
             .copied()
             .ok_or_else(|| format!("no package here builds {}; pass -p", pkg.app_id()))?,
     };
-    let image = bao_package::runtime_image(&compile(&ws, app, a.has("--locked"))?)?;
-    let built = bao_package::image_code_hash(&image)?;
+    let image = tiffin_package::runtime_image(&compile(&ws, app, a.has("--locked"))?)?;
+    let built = tiffin_package::image_code_hash(&image)?;
     println!("package   {}  {}", hex(&pkg.manifest.code_hash[..8]), path);
     println!("built     {}  {} ({})", hex(&built[..8]), app.package, ws.root.display());
     if built == pkg.manifest.code_hash {
@@ -473,7 +473,7 @@ fn cmd_verify(a: &[String]) -> Res<()> {
 }
 
 fn cmd_info(a: &[String]) -> Res<()> {
-    let [path] = a else { return Err("usage: cargo bao info PKG".into()) };
+    let [path] = a else { return Err("usage: cargo tiffin info PKG".into()) };
     let p = read_package(path)?;
     println!("{path}:");
     describe(&p);
@@ -492,13 +492,13 @@ fn cmd_info(a: &[String]) -> Res<()> {
 
 fn cmd_index(a: &[String]) -> Res<()> {
     let a = parse_args(a, &["--source", "--name"], &[])?;
-    let source = a.get("--source").ok_or("usage: cargo bao index --source github:OWNER/REPO PKG...")?;
+    let source = a.get("--source").ok_or("usage: cargo tiffin index --source github:OWNER/REPO PKG...")?;
     let mut apps = Vec::new();
     for path in &a.pos {
         let p = read_package(path)?;
         p.check().map_err(|e| format!("{path}: {e}"))?;
         let mut e = serde_json::json!({
-            "name": p.meta.name.trim_start_matches("bao-"),
+            "name": p.meta.name.trim_start_matches("tiffin-"),
             "app_id": p.app_id(),
             "developer": hex(&p.manifest.dev_pubkey),
             "description": p.meta.description,

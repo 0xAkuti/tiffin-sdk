@@ -1,0 +1,29 @@
+# Builds, signs and publishes the app when a tag like v0.1.0 is pushed. People install the
+# release with `tiffin install github:<owner>/<repo>`.
+#
+# Needs the repository secret TIFFIN_DEVELOPER_KEY: the contents of your developer key file
+# (`cargo tiffin keygen`). The same key must sign every release, or the device treats the update
+# as a different app.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cargo-tiffin and the Xous toolchain
+        run: |
+          cargo install --locked @@cargo_tiffin_install@@
+          cargo tiffin setup
+      - name: Build, sign and package
+        env:
+          TIFFIN_DEVELOPER_KEY: ${{ secrets.TIFFIN_DEVELOPER_KEY }}
+        run: cargo tiffin build --locked --tag "$GITHUB_REF_NAME"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" target/tiffin/*.tiffin --title "$GITHUB_REF_NAME" --generate-notes

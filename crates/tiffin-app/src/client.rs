@@ -48,11 +48,11 @@ pub struct App {
 }
 
 /// Starts logging, connects to the services and logs the app's identity. Panics if a service
-/// is missing (a firmware without Bao).
+/// is missing (a firmware without Tiffin).
 pub fn init() -> App {
     xous_api_log::init_wait().unwrap();
     log::set_max_level(log::LevelFilter::Info);
-    let app = App::connect().expect("bao-app: the key service or the USB router is missing");
+    let app = App::connect().expect("tiffin-app: the key service or the USB router is missing");
     match app.identity() {
         Ok(id) if id.verified() => {
             log::info!("{} v{} ready (PID {})", id.app_id, id.app_version, xous::process::id())

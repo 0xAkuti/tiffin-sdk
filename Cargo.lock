@@ -24,10 +24,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
-name = "bao-app"
+name = "tiffin-app"
 version = "0.1.0"
 dependencies = [
- "bao-manifest",
+ "tiffin-manifest",
  "log",
  "xous",
  "xous-api-log",
@@ -36,7 +36,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "bao-manifest"
+name = "tiffin-manifest"
 version = "0.1.0"
 dependencies = [
  "digest",
@@ -44,10 +44,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "bao-package"
+name = "tiffin-package"
 version = "0.1.0"
 dependencies = [
- "bao-manifest",
+ "tiffin-manifest",
  "ed25519-dalek",
  "serde",
  "serde_json",
@@ -113,11 +113,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
-name = "cargo-bao"
+name = "cargo-tiffin"
 version = "0.1.0"
 dependencies = [
- "bao-manifest",
- "bao-package",
+ "tiffin-manifest",
+ "tiffin-package",
  "ed25519-dalek",
  "getrandom",
  "serde_json",

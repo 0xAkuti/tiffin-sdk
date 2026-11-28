@@ -1,13 +1,13 @@
 [package]
-name = "bao-app"
-description = "Write apps for Bao devices: identity, per-app keys, sealed storage and USB frames"
+name = "tiffin-app"
+description = "Write apps for Tiffin devices: identity, per-app keys, sealed storage and USB frames"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [dependencies]
-bao-manifest = { path = "../bao-manifest", version = "0.1.0" }
+tiffin-manifest = { path = "../tiffin-manifest", version = "0.1.0" }
 log = "0.4.14"
 zeroize = "1.7.0"
 

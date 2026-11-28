@@ -1,6 +1,6 @@
-//! Bao app manifests: the format of the `BaoA` tag in a detached-app image, the message a
+//! Tiffin app manifests: the format of the `TfnA` tag in a detached-app image, the message a
 //! developer signs, the code hash and the app identity. Specification: `docs/app-identity.md`
-//! in the Bao repository; this crate is a copy of xous-core `libs/bao-manifest`.
+//! in the Tiffin repository; this crate is a copy of xous-core `libs/tiffin-manifest`.
 //!
 //! Shared by the loader (which verifies manifests at boot) and the host tools (which build
 //! and sign them), so both compute exactly the same bytes. Signature checking is left to the
@@ -11,7 +11,7 @@
 use digest::Digest;
 
 /// Tag name in the detached-app image. Tag data: `u32le(index)` then [`LEN`] manifest bytes.
-pub const TAG: [u8; 4] = *b"BaoA";
+pub const TAG: [u8; 4] = *b"TfnA";
 /// Size of a serialized manifest.
 pub const LEN: usize = 240;
 /// Size of the tag data: the app index, then the manifest.
@@ -23,11 +23,11 @@ pub const MAX_APP_ID: usize = 64;
 /// Size of an app identity.
 pub const ID_LEN: usize = 32;
 
-const MSG_DOMAIN: &[u8] = b"bao.app.v1\0";
-/// Domain of the code hash. A runtime image (`"BAOI"` then entry, section table, data) after its
+const MSG_DOMAIN: &[u8] = b"tiffin.app.v1\0";
+/// Domain of the code hash. A runtime image (`"TFNI"` then entry, section table, data) after its
 /// magic is exactly what follows this domain, so `code_hash = SHA-512(CODE_DOMAIN || image[4..])`.
-pub const CODE_DOMAIN: &[u8] = b"bao.code.v1\0";
-const ID_DOMAIN: &[u8] = b"bao.id.v1\0";
+pub const CODE_DOMAIN: &[u8] = b"tiffin.code.v1\0";
+const ID_DOMAIN: &[u8] = b"tiffin.id.v1\0";
 /// Longest signed message (`signed_message`).
 pub const MAX_MESSAGE: usize = MSG_DOMAIN.len() + 16 + MAX_APP_ID + 32 + 64;
 
@@ -49,7 +49,7 @@ pub mod perm {
     pub const HOST_CONSOLE: u32 = 1 << 8;
     /// Reset the chip.
     pub const RESET: u32 = 1 << 9;
-    /// Raw keystore operations: app-key slots outside the Bao range, wrap/unwrap oracle,
+    /// Raw keystore operations: app-key slots outside the Tiffin range, wrap/unwrap oracle,
     /// ephemeral key, flags, bootwait, counters.
     pub const KEYSTORE_ADMIN: u32 = 1 << 10;
 
@@ -167,7 +167,7 @@ impl Manifest {
         Ok(m)
     }
 
-    /// Parses `BaoA` tag data: the app index, then the manifest.
+    /// Parses `TfnA` tag data: the app index, then the manifest.
     pub fn parse_tag(b: &[u8]) -> Result<(u32, Self), Error> {
         if b.len() != TAG_LEN {
             return Err(Error::Length);
@@ -220,7 +220,7 @@ impl Manifest {
     pub fn identity<D: Digest>(&self) -> [u8; ID_LEN] { identity::<D>(&self.dev_pubkey, self.app_id()) }
 }
 
-/// `SHA-512("bao.id.v1\0" || dev_pubkey || u32le(len) || app_id)[0..32]` with `D` = SHA-512.
+/// `SHA-512("tiffin.id.v1\0" || dev_pubkey || u32le(len) || app_id)[0..32]` with `D` = SHA-512.
 pub fn identity<D: Digest>(dev_pubkey: &[u8; 32], app_id: &[u8]) -> [u8; ID_LEN] {
     let mut h = D::new();
     h.update(ID_DOMAIN);
@@ -269,7 +269,7 @@ mod tests {
     use super::*;
 
     fn sample() -> Manifest {
-        let mut m = Manifest::new(b"org.bao.age", 3, perm::KEYS, [7u8; 32], [9u8; 64]).unwrap();
+        let mut m = Manifest::new(b"io.github.0xakuti.tiffin.age", 3, perm::KEYS, [7u8; 32], [9u8; 64]).unwrap();
         m.signature = [5u8; 64];
         m
     }
@@ -302,13 +302,13 @@ mod tests {
 
     #[test]
     fn identity_depends_on_key_and_id() {
-        let a = identity::<Sha512>(&[1u8; 32], b"org.bao.age");
-        assert_ne!(a, identity::<Sha512>(&[2u8; 32], b"org.bao.age"));
-        assert_ne!(a, identity::<Sha512>(&[1u8; 32], b"org.bao.totp"));
+        let a = identity::<Sha512>(&[1u8; 32], b"io.github.0xakuti.tiffin.age");
+        assert_ne!(a, identity::<Sha512>(&[2u8; 32], b"io.github.0xakuti.tiffin.age"));
+        assert_ne!(a, identity::<Sha512>(&[1u8; 32], b"io.github.0xakuti.tiffin.totp"));
         assert_eq!(a, sample_with_key([1u8; 32]).identity::<Sha512>());
     }
 
-    fn sample_with_key(k: [u8; 32]) -> Manifest { Manifest::new(b"org.bao.age", 0, 0, k, [0; 64]).unwrap() }
+    fn sample_with_key(k: [u8; 32]) -> Manifest { Manifest::new(b"io.github.0xakuti.tiffin.age", 0, 0, k, [0; 64]).unwrap() }
 
     #[test]
     fn message_covers_every_field() {
@@ -317,7 +317,7 @@ mod tests {
         let variants = [
             Manifest { app_version: 4, ..base.clone() },
             Manifest { permissions: 0, ..base.clone() },
-            Manifest::new(b"org.bao.agf", 3, perm::KEYS, [7u8; 32], [9u8; 64]).unwrap(),
+            Manifest::new(b"io.github.0xakuti.tiffin.agf", 3, perm::KEYS, [7u8; 32], [9u8; 64]).unwrap(),
             Manifest { dev_pubkey: [8u8; 32], ..base.clone() },
             Manifest { code_hash: [1u8; 64], ..base.clone() },
         ];

@@ -2,15 +2,15 @@
 name = "@@name@@"
 version = "0.1.0"
 edition = "2021"
-description = "A Bao app"
+description = "A Tiffin app"
 license = "Apache-2.0"
 
 [dependencies]
-bao-app = @@bao_app_dep@@
+tiffin-app = @@tiffin_app_dep@@
 log = "0.4"
 
-# The app as the device knows it (bao-sdk docs/developer-guide.md).
-[package.metadata.bao]
+# The app as the device knows it (tiffin-sdk docs/developer-guide.md).
+[package.metadata.tiffin]
 # Your app's unique id, reverse-DNS style. Its keys belong to (your developer key, this id):
 # a different id is a different app, without access to the old one's keys or sealed data.
 id = "@@id@@"
@@ -22,7 +22,7 @@ permissions = ["keys", "usb-frames"]
 # app-version = 1
 
 # A program on the computer that goes with the app, shown to people who install it:
-# [package.metadata.bao.host-tool]
+# [package.metadata.tiffin.host-tool]
 # name = "@@name@@-cli"
 # install = "pipx install @@name@@-cli"
 # url = "https://example.com/@@name@@"

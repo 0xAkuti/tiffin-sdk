@@ -1,12 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/bao-manifest", "crates/bao-app", "crates/bao-package", "cargo-bao"]
+members = ["crates/tiffin-manifest", "crates/tiffin-app", "crates/tiffin-package", "cargo-tiffin"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
-repository = "https://github.com/0xAkuti/bao-sdk"
+repository = "https://github.com/0xAkuti/tiffin-sdk"
 rust-version = "1.98.1"
 
 [profile.release]

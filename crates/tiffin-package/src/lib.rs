@@ -1,12 +1,12 @@
-//! Bao app packages (`docs/package-format.md`).
+//! Tiffin app packages (`docs/package-format.md`).
 //!
-//! A `.baopkg` is a zip:
+//! A `.tiffin` is a zip:
 //!
 //! | File | What |
 //! | --- | --- |
-//! | `bao-package.json` | [`Meta`]: name, app id, version, description, host tool |
+//! | `tiffin-package.json` | [`Meta`]: name, app id, version, description, host tool |
 //! | `manifest.bin` | the 240-byte developer-signed manifest (app id, version, permissions, code hash) |
-//! | `app.img` | the runtime image the device loads (`"BAOI"`, entry, sections, data) |
+//! | `app.img` | the runtime image the device loads (`"TFNI"`, entry, sections, data) |
 //! | `app.elf` | the ELF, for a firmware bundle |
 //! | `package.sig` | the developer's ed25519 signature over all four ([`package_message`]) |
 //!
@@ -21,16 +21,16 @@ use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
 
-pub use bao_manifest::{perm, Manifest};
+pub use tiffin_manifest::{perm, Manifest};
 
 /// Magic of a runtime image.
-pub const IMAGE_MAGIC: &[u8; 4] = b"BAOI";
-/// `bao-package.json` format written by this crate.
+pub const IMAGE_MAGIC: &[u8; 4] = b"TFNI";
+/// `tiffin-package.json` format written by this crate.
 pub const FORMAT: u32 = 2;
 /// Largest runtime image the device's app manager accepts.
 pub const MAX_IMAGE: usize = 256 * 1024;
-const PACKAGE_DOMAIN: &[u8] = b"bao.package.v2\0";
-/// Permissions only a firmware bundle grants; `cargo bao build` refuses them.
+const PACKAGE_DOMAIN: &[u8] = b"tiffin.package.v2\0";
+/// Permissions only a firmware bundle grants; `cargo tiffin build` refuses them.
 pub const SYSTEM_PERMS: u32 = 0xff00;
 
 pub fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
@@ -44,22 +44,22 @@ fn table(e: &elf::MiniElf) -> Result<Vec<(u32, u32)>, String> {
         }
         sections.push((s.virt, s.size | (s.flags as u32) << 24));
     }
-    if (elf::FLAG_NOCOPY as u32) << 24 != bao_manifest::SECTION_NOCOPY {
+    if (elf::FLAG_NOCOPY as u32) << 24 != tiffin_manifest::SECTION_NOCOPY {
         return Err("NOCOPY flag mismatch".into());
     }
-    let n = bao_manifest::data_len(sections.iter().copied());
+    let n = tiffin_manifest::data_len(sections.iter().copied());
     if n > e.program.len() {
         return Err(format!("sections claim {n} bytes but the program has {}", e.program.len()));
     }
     Ok(sections)
 }
 
-/// The runtime image of an app ELF: `"BAOI" || u32le(entry) || u32le(n) || n * (u32le(virt),
-/// u32le(size_and_flags)) || data`. The code hash is `SHA-512("bao.code.v1\0" || image[4..])`.
+/// The runtime image of an app ELF: `"TFNI" || u32le(entry) || u32le(n) || n * (u32le(virt),
+/// u32le(size_and_flags)) || data`. The code hash is `SHA-512("tiffin.code.v1\0" || image[4..])`.
 pub fn runtime_image(elf_bytes: &[u8]) -> Result<Vec<u8>, String> {
     let e = elf::parse(elf_bytes)?;
     let sections = table(&e)?;
-    let n = bao_manifest::data_len(sections.iter().copied());
+    let n = tiffin_manifest::data_len(sections.iter().copied());
     let mut out = Vec::with_capacity(12 + 8 * sections.len() + n);
     out.extend_from_slice(IMAGE_MAGIC);
     out.extend_from_slice(&e.entry_point.to_le_bytes());
@@ -78,7 +78,7 @@ pub fn image_code_hash(image: &[u8]) -> Result<[u8; 64], String> {
         return Err("not a runtime image".into());
     }
     let mut h = Sha512::new();
-    h.update(bao_manifest::CODE_DOMAIN);
+    h.update(tiffin_manifest::CODE_DOMAIN);
     h.update(&image[4..]);
     Ok(h.finalize().into())
 }
@@ -142,7 +142,7 @@ pub struct HostTool {
     pub url: String,
 }
 
-/// `bao-package.json`.
+/// `tiffin-package.json`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Meta {
     pub format: u32,
@@ -192,7 +192,7 @@ pub fn manifest_signature_ok(m: &Manifest) -> bool {
 
 /// Signs a manifest for this code with `key`.
 pub fn sign_manifest(key: &SigningKey, app_id: &str, app_version: u32, permissions: u32, code_hash: [u8; 64]) -> Result<Manifest, String> {
-    if !bao_manifest::valid_app_id(app_id.as_bytes()) {
+    if !tiffin_manifest::valid_app_id(app_id.as_bytes()) {
         return Err(format!("app id {app_id:?}: want 1-64 characters of a-z 0-9 . - (e.g. com.example.hello)"));
     }
     let mut m = Manifest::new(app_id.as_bytes(), app_version, permissions, key.verifying_key().to_bytes(), code_hash)
@@ -244,7 +244,7 @@ impl Package {
                 .last_modified_time(zip::DateTime::default())
                 .unix_permissions(0o644);
             let mut files: Vec<(&str, &[u8])> = vec![
-                ("bao-package.json", &self.meta_json),
+                ("tiffin-package.json", &self.meta_json),
                 ("manifest.bin", &self.manifest_bytes),
                 ("app.img", &self.image),
                 ("app.elf", &self.elf),
@@ -276,7 +276,7 @@ impl Package {
             }
         };
         let need = |v: Option<Vec<u8>>, n: &str| v.ok_or_else(|| format!("not a package: no {n}"));
-        let meta_json = need(read("bao-package.json")?, "bao-package.json")?;
+        let meta_json = need(read("tiffin-package.json")?, "tiffin-package.json")?;
         let manifest_bytes = need(read("manifest.bin")?, "manifest.bin")?;
         let elf = need(read("app.elf")?, "app.elf")?;
         let image = match read("app.img")? {
@@ -287,7 +287,7 @@ impl Package {
             Some(s) => Some(s.try_into().map_err(|_| "package.sig is not 64 bytes".to_string())?),
             None => None,
         };
-        let meta: Meta = serde_json::from_slice(&meta_json).map_err(|e| format!("bao-package.json: {e}"))?;
+        let meta: Meta = serde_json::from_slice(&meta_json).map_err(|e| format!("tiffin-package.json: {e}"))?;
         let manifest = Manifest::parse(&manifest_bytes).map_err(|e| format!("manifest.bin: {e:?}"))?;
         Ok(Package { meta, meta_json, manifest, manifest_bytes, image, elf, signature })
     }
@@ -316,7 +316,7 @@ impl Package {
                 key.verify_strict(&msg, &Signature::from_bytes(sig))
                     .map_err(|_| "the package signature is invalid (contents changed after signing)".to_string())?;
                 if self.meta.app_id != self.app_id() || self.meta.app_version != self.manifest.app_version {
-                    return Err("bao-package.json does not match the manifest".into());
+                    return Err("tiffin-package.json does not match the manifest".into());
                 }
             }
             (None, 1) => warn.push("format 1 package: only the manifest is signed (description and host tool are not)".into()),
@@ -332,7 +332,7 @@ impl Package {
     }
 }
 
-/// Developer key file: 64 hex digits (the ed25519 seed), as `bao-sign-app` writes it.
+/// Developer key file: 64 hex digits (the ed25519 seed), as `tiffin-sign-app` writes it.
 pub fn read_key_hex(text: &str) -> Result<SigningKey, String> {
     let t = text.trim();
     if t.len() != 64 {

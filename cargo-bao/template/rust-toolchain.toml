@@ -1,3 +1,0 @@
-# The Xous std library is built for exactly this compiler (`cargo bao setup` installs it).
-[toolchain]
-channel = "1.98.1"

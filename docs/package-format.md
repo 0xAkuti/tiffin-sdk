@@ -1,19 +1,19 @@
 # Packages, releases and indexes
 
-## `.baopkg` (format 2)
+## `.tiffin` (format 2)
 
 A zip with five files:
 
 | File | Content |
 | --- | --- |
-| `bao-package.json` | metadata (below) |
+| `tiffin-package.json` | metadata (below) |
 | `manifest.bin` | the 240-byte developer-signed manifest (`docs/app-abi.md`) |
-| `app.img` | the runtime image the device loads: `"BAOI"`, u32 entry, u32 n, n × (u32 virt, u32 size_and_flags), data |
+| `app.img` | the runtime image the device loads: `"TFNI"`, u32 entry, u32 n, n × (u32 virt, u32 size_and_flags), data |
 | `app.elf` | the ELF (for firmware bundles) |
 | `package.sig` | 64-byte ed25519 signature by the manifest's developer key |
 
 ```
-package.sig signs  "bao.package.v2\0" || SHA-512(bao-package.json) || SHA-512(manifest.bin)
+package.sig signs  "tiffin.package.v2\0" || SHA-512(tiffin-package.json) || SHA-512(manifest.bin)
                    || SHA-512(app.img) || SHA-512(app.elf)
 ```
 
@@ -29,7 +29,7 @@ package.sig signs  "bao.package.v2\0" || SHA-512(bao-package.json) || SHA-512(ma
   "repository": "https://github.com/you/notes",
   "license": "Apache-2.0",
   "host_tool": {"name": "notes-cli", "install": "pipx install notes-cli", "url": "https://example.com/notes"},
-  "built_with": "cargo-bao 0.1.0"
+  "built_with": "cargo-tiffin 0.1.0"
 }
 ```
 
@@ -47,13 +47,13 @@ The zip has fixed timestamps and file order, so the same build gives the same fi
 
 ## GitHub releases
 
-A release of an app's repository carries one `.baopkg` asset per app, named
-`NAME-VERSION.baopkg`. `bao install github:OWNER/REPO` takes the latest release;
+A release of an app's repository carries one `.tiffin` asset per app, named
+`NAME-VERSION.tiffin`. `tiffin install github:OWNER/REPO` takes the latest release;
 `@TAG` a given one; `#NAME` picks an app when a release has several.
 
 ## App indexes (format 1)
 
-A JSON file at any https URL; users add it with `bao index add URL`.
+A JSON file at any https URL; users add it with `tiffin index add URL`.
 
 ```json
 {
@@ -73,7 +73,7 @@ A JSON file at any https URL; users add it with `bao index add URL`.
 }
 ```
 
-`bao install notes` looks the name (or app id) up, installs from `source` (with
+`tiffin install notes` looks the name (or app id) up, installs from `source` (with
 `#package`), and refuses the package unless it is signed by `developer`. Two indexes that
 disagree about who develops an app make the name ambiguous; the user then installs by
-source. `cargo bao index` writes entries from built packages.
+source. `cargo tiffin index` writes entries from built packages.

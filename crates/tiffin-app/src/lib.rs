@@ -1,6 +1,6 @@
-//! Write apps for Bao devices.
+//! Write apps for Tiffin devices.
 //!
-//! A Bao app is a Xous program with a developer-signed manifest (app id, version, permissions,
+//! A Tiffin app is a Xous program with a developer-signed manifest (app id, version, permissions,
 //! code hash). The device verifies the manifest before the app runs and gives the app:
 //!
 //! - **an identity**, `SHA-512(developer key, app id)`: [`App::identity`];
@@ -13,7 +13,7 @@
 //!
 //! ```ignore (runs on the device only)
 //! fn main() -> ! {
-//!     let app = bao_app::init();
+//!     let app = tiffin_app::init();
 //!     app.serve(|_app, request| match request.first() {
 //!         Some(1) => b"hello".to_vec(),
 //!         _ => vec![0xff],
@@ -21,8 +21,8 @@
 //! }
 //! ```
 //!
-//! Build, sign and package with `cargo bao build` (the `cargo-bao` tool of this SDK); the
-//! permissions come from `[package.metadata.bao]` in `Cargo.toml`. The device side of every call
+//! Build, sign and package with `cargo tiffin build` (the `cargo-tiffin` tool of this SDK); the
+//! permissions come from `[package.metadata.tiffin]` in `Cargo.toml`. The device side of every call
 //! is specified in `docs/app-abi.md`.
 
 pub mod wire;
@@ -32,8 +32,8 @@ mod client;
 #[cfg(target_os = "xous")]
 pub use client::{App, Request, init};
 
-/// Permission bits (`Identity::permissions`, `[package.metadata.bao] permissions`).
-pub use bao_manifest::perm;
+/// Permission bits (`Identity::permissions`, `[package.metadata.tiffin] permissions`).
+pub use tiffin_manifest::perm;
 
 /// An app's identity, as the device verified it at start.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -121,16 +121,16 @@ mod tests {
     fn identity_layout() {
         let mut b = [0u8; wire::whoami::LEN];
         b[0] = wire::whoami::STATUS_VERIFIED;
-        b[1] = 11;
+        b[1] = 28;
         b[4..8].copy_from_slice(&3u32.to_le_bytes());
         b[8..12].copy_from_slice(&(perm::KEYS | perm::USB_FRAMES).to_le_bytes());
         b[12..44].fill(1);
         b[44..108].fill(2);
-        b[108..119].copy_from_slice(b"org.bao.age");
+        b[108..136].copy_from_slice(b"io.github.0xakuti.tiffin.age");
         b[172..204].fill(4);
         let id = Identity::read(&b).unwrap();
         assert!(id.verified());
-        assert_eq!(id.app_id, "org.bao.age");
+        assert_eq!(id.app_id, "io.github.0xakuti.tiffin.age");
         assert_eq!(id.app_version, 3);
         assert!(id.has(perm::USB_FRAMES) && !id.has(perm::USER_PRESENCE));
         assert_eq!((id.identity, id.code_hash[0], id.developer), ([1; 32], 2, [4; 32]));

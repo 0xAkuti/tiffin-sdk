@@ -1,4 +1,4 @@
-//! The Bao app ABI: names, opcodes and the byte layouts of the pages an app lends to the key
+//! The Tiffin app ABI: names, opcodes and the byte layouts of the pages an app lends to the key
 //! service and the USB router (`docs/app-abi.md`). Fixed layouts, little-endian, so neither side
 //! needs a serializer. This module has no syscalls and is tested on the host.
 
@@ -29,7 +29,7 @@ pub const SEAL_OVERHEAD: usize = 1 + 12 + 16;
 /// Longest purpose label.
 pub const MAX_PURPOSE: usize = 32;
 /// Longest app id.
-pub const MAX_APP_ID: usize = bao_manifest::MAX_APP_ID;
+pub const MAX_APP_ID: usize = tiffin_manifest::MAX_APP_ID;
 
 fn u32_at(b: &[u8], off: usize) -> u32 { u32::from_le_bytes(b[off..off + 4].try_into().unwrap()) }
 

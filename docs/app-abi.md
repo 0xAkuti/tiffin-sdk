@@ -1,7 +1,7 @@
 # App ABI
 
-What the device offers an app, at the message level. `bao-app` implements it
-(`crates/bao-app/src/wire.rs`); this is the reference for other client libraries and for
+What the device offers an app, at the message level. `tiffin-app` implements it
+(`crates/tiffin-app/src/wire.rs`); this is the reference for other client libraries and for
 the device side (xous-core: `services/keystore`, `services/usb-bao1x`, `libs/keystore-api`).
 ABI version 1. All integers little-endian.
 
@@ -54,7 +54,7 @@ Result word (first 4 bytes of key operations): 0 ok, 1 no verified identity, 2 n
 | 40 | 32 | input: zero (public) or the peer's public key (agree) |
 | 72 | 32 | output: the public key, or the shared secret |
 
-The private key is `HKDF-SHA256(ikm = device master secret, salt = "bao.keys.v1\0" || dev_mode,
+The private key is `HKDF-SHA256(ikm = device master secret, salt = "tiffin.keys.v1\0" || dev_mode,
 info = identity || u8(len(kind)) || u8(len(purpose)) || kind || purpose)` with kind `x25519`;
 it stays in the key service. Agree refuses low-order peer keys (an all-zero shared secret)
 with bad input.
@@ -70,7 +70,7 @@ with bad input.
 | 44 | ≤ 285 | in: plaintext (seal, ≤ 256) or blob (unseal); out: blob or plaintext |
 
 Blob: version byte 1, 12-byte nonce, ciphertext, 16-byte tag (AES-256-GCM-SIV under the same
-derivation with kind `seal`, associated data `"bao.seal.v1\0" || u8(len(purpose)) || purpose`).
+derivation with kind `seal`, associated data `"tiffin.seal.v1\0" || u8(len(purpose)) || purpose`).
 Unseal answers bad input for any blob that isn't
 this identity's and purpose's, or was changed.
 
@@ -101,14 +101,14 @@ running apps share is refused (`ambiguous`), so hosts that care pin the identity
 ## Manifest and identity
 
 ```
-identity   = SHA-512("bao.id.v1\0" || developer_key || u32(len(app_id)) || app_id)[0..32]
-code hash  = SHA-512("bao.code.v1\0" || entry || u32(n) || n * (virt, size_and_flags) || data)
-signed     = "bao.app.v1\0" || format || app_version || permissions || u32(len) || app_id
+identity   = SHA-512("tiffin.id.v1\0" || developer_key || u32(len(app_id)) || app_id)[0..32]
+code hash  = SHA-512("tiffin.code.v1\0" || entry || u32(n) || n * (virt, size_and_flags) || data)
+signed     = "tiffin.app.v1\0" || format || app_version || permissions || u32(len) || app_id
              || developer_key || code_hash
 ```
 
 The manifest (240 bytes: format, version, permissions, id length, app id[64], developer key,
-code hash, signature) is in `crates/bao-manifest`. The device computes the code hash of what
+code hash, signature) is in `crates/tiffin-manifest`. The device computes the code hash of what
 it loads and starts the app only if it matches a manifest whose signature verifies.
 
 Permission bits: `keys` 1, `usb-frames` 2, `user-presence` 4; system (firmware only):

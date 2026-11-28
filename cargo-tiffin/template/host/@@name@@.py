@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Talks to the @@name@@ app on a Bao device plugged into this computer.
+"""Talks to the @@name@@ app on a Tiffin device plugged into this computer.
 
-Needs the bao CLI (it provides `baolib`). Usage:
+Needs the tiffin CLI (it provides `tiffinlib`). Usage:
     @@name@@.py hello NAME
     @@name@@.py seal TEXT > blob
     @@name@@.py unseal < blob
 """
 import sys
 
-import baolib
+import tiffinlib
 
 APP = "@@id@@"
 
@@ -21,7 +21,7 @@ def call(dev, op, data=b""):
 
 
 def main():
-    dev = baolib.Transport()
+    dev = tiffinlib.Transport()
     cmd, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("hello", [])
     if cmd == "hello":
         print(call(dev, 1, " ".join(args or ["world"]).encode()).decode())
