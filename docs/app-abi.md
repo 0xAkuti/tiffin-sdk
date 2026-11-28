@@ -1,0 +1,115 @@
+# App ABI
+
+What the device offers an app, at the message level. `bao-app` implements it
+(`crates/bao-app/src/wire.rs`); this is the reference for other client libraries and for
+the device side (xous-core: `services/keystore`, `services/usb-bao1x`, `libs/keystore-api`).
+ABI version 1. All integers little-endian.
+
+An app is a Xous process. It finds the two services by name through xous-names and sends
+each request as a **mutable lend of one 4096-byte page**: the service reads the request from
+the page, writes the answer into it and returns it. The client writes a "no answer" marker
+first, so a request the service ignores is recognised.
+
+| Service | xous-names name |
+| --- | --- |
+| Key service | `_Keystore server_` |
+| USB router | `_Xous USB device driver_` |
+
+Who is asking is the sender's PID, which the device maps to the identity it verified when
+it started the app (from the developer-signed manifest). No request carries credentials.
+
+## Key service
+
+| Opcode | Call | Needs |
+| --- | --- | --- |
+| 8192 | who am I | — |
+| 8193 | X25519 public key | `keys` |
+| 8194 | X25519 agree | `keys` |
+| 8197 | seal | `keys` |
+| 8198 | unseal | `keys` |
+
+Result word (first 4 bytes of key operations): 0 ok, 1 no verified identity, 2 no permission,
+3 bad input, 4 not ready (no master secret), `0xffffffff` no answer (client's initial value).
+
+**Who am I** (8192), 204 bytes:
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 1 | status: 0 not an app, 1 verified, 2 no manifest, 3 bad manifest |
+| 1 | 1 | app id length (0-64) |
+| 4 | 4 | app version |
+| 8 | 4 | permissions |
+| 12 | 32 | identity |
+| 44 | 64 | code hash |
+| 108 | 64 | app id |
+| 172 | 32 | developer key (ed25519) |
+
+**X25519** (8193 public, 8194 agree), 104 bytes:
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | result |
+| 4 | 4 | purpose length (1-32) |
+| 8 | 32 | purpose, `[a-z0-9._-]` |
+| 40 | 32 | input: zero (public) or the peer's public key (agree) |
+| 72 | 32 | output: the public key, or the shared secret |
+
+The private key is `HKDF-SHA256(ikm = device master secret, salt = "bao.keys.v1\0" || dev_mode,
+info = identity || u8(len(kind)) || u8(len(purpose)) || kind || purpose)` with kind `x25519`;
+it stays in the key service. Agree refuses low-order peer keys (an all-zero shared secret)
+with bad input.
+
+**Seal / unseal** (8197 / 8198), 329 bytes:
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | result |
+| 4 | 4 | purpose length |
+| 8 | 32 | purpose |
+| 40 | 4 | data length |
+| 44 | ≤ 285 | in: plaintext (seal, ≤ 256) or blob (unseal); out: blob or plaintext |
+
+Blob: version byte 1, 12-byte nonce, ciphertext, 16-byte tag (AES-256-GCM-SIV under the same
+derivation with kind `seal`, associated data `"bao.seal.v1\0" || u8(len(purpose)) || purpose`).
+Unseal answers bad input for any blob that isn't
+this identity's and purpose's, or was changed.
+
+## USB router
+
+| Opcode | Call | Needs |
+| --- | --- | --- |
+| 1280 | listen: wait for the next frame for this app | `usb-frames` |
+| 1281 | reply to a frame | the frame was delivered to this app |
+
+Page (both directions):
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | status |
+| 4 | 4 | payload length (≤ 2048) |
+| 8 | 4 | sequence number |
+| 32 | ≤ 2048 | payload |
+
+Listen: the client sets status 1 (refused); the router answers 0 with a frame, 2 if another
+thread of the app is already listening, or leaves 1 (no `usb-frames`). The call blocks until
+a frame arrives. Reply (a non-mutable lend): status 0 answers the host with the payload, 1
+answers `err app`. A reply for a sequence number the app wasn't given is dropped.
+
+The host addresses an app as `app_id` or `app_id@<identity hex prefix>`. A bare id that two
+running apps share is refused (`ambiguous`), so hosts that care pin the identity.
+
+## Manifest and identity
+
+```
+identity   = SHA-512("bao.id.v1\0" || developer_key || u32(len(app_id)) || app_id)[0..32]
+code hash  = SHA-512("bao.code.v1\0" || entry || u32(n) || n * (virt, size_and_flags) || data)
+signed     = "bao.app.v1\0" || format || app_version || permissions || u32(len) || app_id
+             || developer_key || code_hash
+```
+
+The manifest (240 bytes: format, version, permissions, id length, app id[64], developer key,
+code hash, signature) is in `crates/bao-manifest`. The device computes the code hash of what
+it loads and starts the app only if it matches a manifest whose signature verifies.
+
+Permission bits: `keys` 1, `usb-frames` 2, `user-presence` 4; system (firmware only):
+`host-console` 0x100, `reset` 0x200, `keystore-admin` 0x400.
