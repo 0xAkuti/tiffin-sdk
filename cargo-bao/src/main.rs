@@ -127,7 +127,7 @@ fn fingerprint(pubkey: &[u8; 32]) -> String { hex(&pubkey[..8]) }
 // --- new ---
 
 const TEMPLATE: &[(&str, &str)] = &[
-    ("Cargo.toml", include_str!("../template/Cargo.toml")),
+    ("Cargo.toml", include_str!("../template/Cargo.toml.tmpl")),
     ("rust-toolchain.toml", include_str!("../template/rust-toolchain.toml")),
     (".gitignore", include_str!("../template/.gitignore")),
     ("README.md", include_str!("../template/README.md")),
