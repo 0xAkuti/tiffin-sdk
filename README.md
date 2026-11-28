@@ -1,6 +1,6 @@
 # Tiffin SDK
 
-Build apps for Tiffin devices, in your own repository, and publish them so people can install
+Build Tiffin apps for the Dabao (Baochip-1x) in your own repository, and publish them so people can install
 them with one command.
 
 ```sh

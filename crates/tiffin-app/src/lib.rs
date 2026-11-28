@@ -1,4 +1,4 @@
-//! Write apps for Tiffin devices.
+//! Write Tiffin apps for the Dabao.
 //!
 //! A Tiffin app is a Xous program with a developer-signed manifest (app id, version, permissions,
 //! code hash). The device verifies the manifest before the app runs and gives the app:

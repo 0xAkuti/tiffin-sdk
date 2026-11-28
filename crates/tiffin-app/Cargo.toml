@@ -1,6 +1,6 @@
 [package]
 name = "tiffin-app"
-description = "Write apps for Tiffin devices: identity, per-app keys, sealed storage and USB frames"
+description = "Write Tiffin apps for the Dabao: identity, per-app keys, sealed storage and USB frames"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

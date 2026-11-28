@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Talks to the @@name@@ app on a Tiffin device plugged into this computer.
+"""Talks to the @@name@@ app on a Dabao plugged into this computer.
 
 Needs the tiffin CLI (it provides `tiffinlib`). Usage:
     @@name@@.py hello NAME
