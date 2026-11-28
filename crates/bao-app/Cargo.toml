@@ -1,0 +1,17 @@
+[package]
+name = "bao-app"
+description = "Write apps for Bao devices: identity, per-app keys, sealed storage and USB frames"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+bao-manifest = { path = "../bao-manifest", version = "0.1.0" }
+log = "0.4.14"
+zeroize = "1.7.0"
+
+[target.'cfg(target_os = "xous")'.dependencies]
+xous = "0.9.71"
+xous-api-names = "0.9.73"
+xous-api-log = "0.1.71"

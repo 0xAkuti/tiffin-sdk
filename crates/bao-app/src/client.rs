@@ -1,0 +1,187 @@
+//! The calls, on the device (`target_os = "xous"`).
+
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::wire::{self, frame, key_op, seal_op};
+use crate::{FrameError, Identity, KeyError};
+
+/// One page lent to a service. Zeroed and unmapped on drop: pages carry keys and secrets.
+struct Page(xous::MemoryRange);
+
+impl Page {
+    fn new() -> Result<Self, xous::Error> {
+        Ok(Page(xous::map_memory(None, None, wire::PAGE, xous::MemoryFlags::R | xous::MemoryFlags::W)?))
+    }
+
+    fn bytes(&mut self) -> &mut [u8] { unsafe { self.0.as_slice_mut::<u8>() } }
+
+    fn lend_mut(&mut self, cid: xous::CID, op: usize) -> Result<(), xous::Error> {
+        let m = xous::Message::new_lend_mut(op, self.0, None, xous::MemorySize::new(wire::PAGE));
+        xous::send_message(cid, m).map(|_| ())
+    }
+
+    fn lend(&mut self, cid: xous::CID, op: usize) -> Result<(), xous::Error> {
+        let m = xous::Message::new_lend(op, self.0, None, xous::MemorySize::new(wire::PAGE));
+        xous::send_message(cid, m).map(|_| ())
+    }
+}
+
+impl Drop for Page {
+    fn drop(&mut self) {
+        self.bytes().fill(0);
+        xous::unmap_memory(self.0).ok();
+    }
+}
+
+/// A frame from a host program. Answer it with [`App::reply`] before listening again.
+pub struct Request {
+    pub seq: u32,
+    /// Zeroed when dropped: hosts send secrets.
+    pub payload: Zeroizing<Vec<u8>>,
+}
+
+/// Connections to the key service and the USB router. Keep one for the life of the program:
+/// a process shares one connection per service, so dropping it doesn't disconnect.
+pub struct App {
+    keys: xous::CID,
+    usb: xous::CID,
+}
+
+/// Starts logging, connects to the services and logs the app's identity. Panics if a service
+/// is missing (a firmware without Bao).
+pub fn init() -> App {
+    xous_api_log::init_wait().unwrap();
+    log::set_max_level(log::LevelFilter::Info);
+    let app = App::connect().expect("bao-app: the key service or the USB router is missing");
+    match app.identity() {
+        Ok(id) if id.verified() => {
+            log::info!("{} v{} ready (PID {})", id.app_id, id.app_version, xous::process::id())
+        }
+        _ => log::warn!("no verified identity (PID {}): no keys, no frames", xous::process::id()),
+    }
+    app
+}
+
+impl App {
+    /// Connects to the services (blocks until they are registered).
+    pub fn connect() -> Result<App, xous::Error> {
+        let xns = xous_api_names::XousNames::new()?;
+        let keys = xns.request_connection_blocking(wire::KEYS_SERVER)?;
+        let usb = xns.request_connection_blocking(wire::USB_SERVER)?;
+        Ok(App { keys, usb })
+    }
+
+    /// This app's identity as the device verified it.
+    pub fn identity(&self) -> Result<Identity, xous::Error> {
+        let mut p = Page::new()?;
+        p.lend_mut(self.keys, wire::OP_WHOAMI)?;
+        Identity::read(p.bytes()).ok_or(xous::Error::InternalError)
+    }
+
+    fn key_op(&self, op: usize, purpose: &str, input: &[u8; 32]) -> Result<[u8; 32], KeyError> {
+        if !wire::valid_purpose(purpose) {
+            return Err(KeyError::BadInput);
+        }
+        let mut p = Page::new().map_err(|_| KeyError::NoAnswer)?;
+        key_op::request(p.bytes(), purpose.as_bytes(), input);
+        p.lend_mut(self.keys, op).map_err(|_| KeyError::NoAnswer)?;
+        let (r, out) = key_op::result(p.bytes());
+        match KeyError::from_word(r) {
+            None => Ok(out),
+            Some(e) => Err(e),
+        }
+    }
+
+    /// Public half of this app's X25519 key for `purpose` (1-32 bytes of `[a-z0-9._-]`).
+    pub fn x25519_public(&self, purpose: &str) -> Result<[u8; 32], KeyError> {
+        self.key_op(wire::OP_X25519_PUBLIC, purpose, &[0; 32])
+    }
+
+    /// X25519 shared secret of this app's key for `purpose` and `peer`. The private key never
+    /// leaves the key service.
+    pub fn x25519_agree(&self, purpose: &str, peer: &[u8; 32]) -> Result<Zeroizing<[u8; 32]>, KeyError> {
+        self.key_op(wire::OP_X25519_AGREE, purpose, peer).map(Zeroizing::new)
+    }
+
+    fn seal_op(&self, op: usize, purpose: &str, data: &[u8]) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+        if !wire::valid_purpose(purpose) || data.len() > seal_op::LEN - seal_op::DATA {
+            return Err(KeyError::BadInput);
+        }
+        let mut p = Page::new().map_err(|_| KeyError::NoAnswer)?;
+        seal_op::request(p.bytes(), purpose.as_bytes(), data);
+        p.lend_mut(self.keys, op).map_err(|_| KeyError::NoAnswer)?;
+        let (r, out) = seal_op::result(p.bytes());
+        match KeyError::from_word(r) {
+            None => Ok(Zeroizing::new(out.to_vec())),
+            Some(e) => Err(e),
+        }
+    }
+
+    /// Encrypts up to 256 bytes so that only this app (same developer and app id), on this
+    /// device, can decrypt them with the same `purpose`. Store the blob anywhere, e.g. on the host.
+    pub fn seal(&self, purpose: &str, secret: &[u8]) -> Result<Vec<u8>, KeyError> {
+        if secret.len() > wire::MAX_SEAL_PLAINTEXT {
+            return Err(KeyError::BadInput);
+        }
+        self.seal_op(wire::OP_SEAL, purpose, secret).map(|mut b| core::mem::take(&mut *b))
+    }
+
+    /// Decrypts a blob from [`Self::seal`]; `BadInput` if it is another app's, another
+    /// purpose's or was changed.
+    pub fn unseal(&self, purpose: &str, blob: &[u8]) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+        self.seal_op(wire::OP_UNSEAL, purpose, blob)
+    }
+
+    /// Waits for the next frame a host program sends to this app. Needs `usb-frames`.
+    pub fn listen(&self) -> Result<Request, FrameError> {
+        let mut p = Page::new().map_err(|_| FrameError::Refused)?;
+        frame::write(p.bytes(), frame::REFUSED, 0, &[]);
+        p.lend_mut(self.usb, wire::OP_FRAME_LISTEN).map_err(|_| FrameError::Refused)?;
+        match frame::read(p.bytes()) {
+            Some((frame::FRAME, seq, payload)) => Ok(Request { seq, payload: Zeroizing::new(payload.to_vec()) }),
+            Some((frame::BUSY, _, _)) => Err(FrameError::Busy),
+            _ => Err(FrameError::Refused),
+        }
+    }
+
+    fn send_reply(&self, req: Request, status: u32, payload: &[u8]) -> Result<(), xous::Error> {
+        if payload.len() > wire::MAX_PAYLOAD {
+            return Err(xous::Error::OutOfMemory);
+        }
+        let mut p = Page::new()?;
+        frame::write(p.bytes(), status, req.seq, payload);
+        p.lend(self.usb, wire::OP_FRAME_REPLY)
+    }
+
+    /// Answers `req` with up to 2048 bytes.
+    pub fn reply(&self, req: Request, payload: &[u8]) -> Result<(), xous::Error> {
+        self.send_reply(req, frame::REPLY_OK, payload)
+    }
+
+    /// Answers `req` with a failure: the host gets `err app` and the payload is dropped.
+    pub fn reply_err(&self, req: Request) -> Result<(), xous::Error> { self.send_reply(req, frame::REPLY_ERR, &[]) }
+
+    /// Answers every frame with `handler(app, payload)`, forever. Payloads and answers are
+    /// zeroed after use. If the router refuses (no `usb-frames`), logs it and stops here.
+    pub fn serve<F: FnMut(&App, &[u8]) -> Vec<u8>>(&self, mut handler: F) -> ! {
+        loop {
+            let req = match self.listen() {
+                Ok(r) => r,
+                Err(e) => {
+                    log::error!("the USB router refused frames ({:?}); stopping", e);
+                    loop {
+                        xous::wait_event();
+                    }
+                }
+            };
+            let mut out = handler(self, &req.payload);
+            if out.len() > wire::MAX_PAYLOAD {
+                log::error!("answer of {} bytes is longer than {}; sending err", out.len(), wire::MAX_PAYLOAD);
+                self.reply_err(req).ok();
+            } else {
+                self.reply(req, &out).ok();
+            }
+            out.zeroize();
+        }
+    }
+}

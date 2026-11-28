@@ -1,0 +1,147 @@
+//! Write apps for Bao devices.
+//!
+//! A Bao app is a Xous program with a developer-signed manifest (app id, version, permissions,
+//! code hash). The device verifies the manifest before the app runs and gives the app:
+//!
+//! - **an identity**, `SHA-512(developer key, app id)`: [`App::identity`];
+//! - **its own keys**, derived from the identity, so no other app (and no other developer's app
+//!   with the same id) can use them: [`App::x25519_public`], [`App::x25519_agree`];
+//! - **sealed storage**: [`App::seal`] encrypts a secret so that only this app on this device
+//!   can decrypt it with [`App::unseal`];
+//! - **USB frames** from host programs, routed by app id: [`App::serve`], or
+//!   [`App::listen`] and [`App::reply`].
+//!
+//! ```ignore (runs on the device only)
+//! fn main() -> ! {
+//!     let app = bao_app::init();
+//!     app.serve(|_app, request| match request.first() {
+//!         Some(1) => b"hello".to_vec(),
+//!         _ => vec![0xff],
+//!     })
+//! }
+//! ```
+//!
+//! Build, sign and package with `cargo bao build` (the `cargo-bao` tool of this SDK); the
+//! permissions come from `[package.metadata.bao]` in `Cargo.toml`. The device side of every call
+//! is specified in `docs/app-abi.md`.
+
+pub mod wire;
+
+#[cfg(target_os = "xous")]
+mod client;
+#[cfg(target_os = "xous")]
+pub use client::{App, Request, init};
+
+/// Permission bits (`Identity::permissions`, `[package.metadata.bao] permissions`).
+pub use bao_manifest::perm;
+
+/// An app's identity, as the device verified it at start.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Identity {
+    /// `wire::whoami::STATUS_*`; only a verified app has keys.
+    pub status: u8,
+    pub app_id: String,
+    pub app_version: u32,
+    pub permissions: u32,
+    /// Names the app's key namespace: the same for every version of the app from this developer.
+    pub identity: [u8; 32],
+    pub code_hash: [u8; 64],
+    /// The developer key that signed the manifest.
+    pub developer: [u8; 32],
+}
+
+impl Identity {
+    pub fn verified(&self) -> bool { self.status == wire::whoami::STATUS_VERIFIED }
+
+    /// True if the manifest grants all bits of `perm` (see [`perm`]).
+    pub fn has(&self, perm: u32) -> bool { self.permissions & perm == perm }
+
+    /// Parses the key service's `whoami` page.
+    pub fn read(b: &[u8]) -> Option<Self> {
+        if b.len() < wire::whoami::LEN || b[1] as usize > wire::MAX_APP_ID {
+            return None;
+        }
+        let n = b[1] as usize;
+        Some(Identity {
+            status: b[0],
+            app_version: u32::from_le_bytes(b[4..8].try_into().unwrap()),
+            permissions: u32::from_le_bytes(b[8..12].try_into().unwrap()),
+            identity: b[12..44].try_into().unwrap(),
+            code_hash: b[44..108].try_into().unwrap(),
+            app_id: String::from_utf8_lossy(&b[108..108 + n]).into_owned(),
+            developer: b[172..204].try_into().unwrap(),
+        })
+    }
+}
+
+/// Why the key service refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyError {
+    /// The app has no verified identity.
+    NoIdentity,
+    /// The manifest lacks the `keys` permission.
+    NoPermission,
+    /// A bad purpose, a low-order peer key, a blob that isn't this app's (or was changed), or a
+    /// secret longer than [`wire::MAX_SEAL_PLAINTEXT`].
+    BadInput,
+    /// The device has no master secret yet.
+    NotReady,
+    /// The key service did not answer.
+    NoAnswer,
+}
+
+impl KeyError {
+    /// `None` for `KEY_OK`.
+    pub fn from_word(w: u32) -> Option<Self> {
+        match w {
+            wire::KEY_OK => None,
+            wire::KEY_NO_IDENTITY => Some(Self::NoIdentity),
+            wire::KEY_NO_PERMISSION => Some(Self::NoPermission),
+            wire::KEY_BAD_INPUT => Some(Self::BadInput),
+            wire::KEY_NOT_READY => Some(Self::NotReady),
+            _ => Some(Self::NoAnswer),
+        }
+    }
+}
+
+/// Why the router gave no frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameError {
+    /// The manifest lacks `usb-frames`, or the router is not there.
+    Refused,
+    /// Another thread of this app is already listening.
+    Busy,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identity_layout() {
+        let mut b = [0u8; wire::whoami::LEN];
+        b[0] = wire::whoami::STATUS_VERIFIED;
+        b[1] = 11;
+        b[4..8].copy_from_slice(&3u32.to_le_bytes());
+        b[8..12].copy_from_slice(&(perm::KEYS | perm::USB_FRAMES).to_le_bytes());
+        b[12..44].fill(1);
+        b[44..108].fill(2);
+        b[108..119].copy_from_slice(b"org.bao.age");
+        b[172..204].fill(4);
+        let id = Identity::read(&b).unwrap();
+        assert!(id.verified());
+        assert_eq!(id.app_id, "org.bao.age");
+        assert_eq!(id.app_version, 3);
+        assert!(id.has(perm::USB_FRAMES) && !id.has(perm::USER_PRESENCE));
+        assert_eq!((id.identity, id.code_hash[0], id.developer), ([1; 32], 2, [4; 32]));
+        b[1] = 65;
+        assert_eq!(Identity::read(&b), None);
+    }
+
+    #[test]
+    fn key_errors() {
+        assert_eq!(KeyError::from_word(0), None);
+        assert_eq!(KeyError::from_word(3), Some(KeyError::BadInput));
+        assert_eq!(KeyError::from_word(wire::KEY_NO_ANSWER), Some(KeyError::NoAnswer));
+    }
+}
