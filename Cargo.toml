@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["crates/bao-manifest", "crates/bao-app", "crates/bao-package", "cargo-bao"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/OWNER/bao-sdk"
+rust-version = "1.98.1"
+
+[profile.release]
+codegen-units = 1
