@@ -1,6 +1,6 @@
 //! Tiffin app packages (`docs/package-format.md`).
 //!
-//! A `.tiffin` is a zip:
+//! A `.tfn` is a zip:
 //!
 //! | File | What |
 //! | --- | --- |

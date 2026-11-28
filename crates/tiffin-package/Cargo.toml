@@ -1,6 +1,6 @@
 [package]
 name = "tiffin-package"
-description = "Tiffin app packages (.tiffin): runtime image and code hash from an ELF, signing, checking"
+description = "Tiffin app packages (.tfn): runtime image and code hash from an ELF, signing, checking"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

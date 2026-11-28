@@ -20,5 +20,5 @@ jobs:
           cargo tiffin new "$RUNNER_TEMP/hello" --id com.example.hello --sdk-path .
           cd "$RUNNER_TEMP/hello"
           cargo tiffin build
-          cargo tiffin info target/tiffin/hello-0.1.0.tiffin
-          cargo tiffin verify target/tiffin/hello-0.1.0.tiffin
+          cargo tiffin info target/tiffin/hello-0.1.0.tfn
+          cargo tiffin verify target/tiffin/hello-0.1.0.tfn

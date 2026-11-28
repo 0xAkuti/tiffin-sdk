@@ -3,8 +3,8 @@
 A [Tiffin](https://github.com/0xAkuti/tiffin) app, made with `cargo tiffin new`.
 
 ```sh
-cargo tiffin build                  # target/tiffin/@@name@@-0.1.0.tiffin, signed with your developer key
-tiffin install target/tiffin/@@name@@-0.1.0.tiffin
+cargo tiffin build                  # target/tiffin/@@name@@-0.1.0.tfn, signed with your developer key
+tiffin install target/tiffin/@@name@@-0.1.0.tfn
 python3 host/@@name@@.py hello world
 ```
 

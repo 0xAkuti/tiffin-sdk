@@ -15,7 +15,7 @@ cargo tiffin: make Tiffin apps
     cargo tiffin setup                     install the Rust toolchain and the Xous target
     cargo tiffin keygen [--out FILE]       your developer key (signs every release; back it up)
     cargo tiffin build [-p PACKAGE]... [--locked] [--tag TAG]
-                                        build, sign and package: target/tiffin/NAME-VERSION.tiffin
+                                        build, sign and package: target/tiffin/NAME-VERSION.tfn
     cargo tiffin verify PKG [-p PACKAGE]   rebuild here and compare the code with a package
     cargo tiffin info PKG                  show and check a package
     cargo tiffin index --source SOURCE PKG...
@@ -177,7 +177,7 @@ fn cmd_new(a: &[String]) -> Res<()> {
     if id.starts_with("com.example.") {
         println!("  set your own app id in Cargo.toml [package.metadata.tiffin] before the first release");
     }
-    println!("Next:\n  cd {path}\n  cargo tiffin setup     # once per computer\n  cargo tiffin keygen    # once per developer\n  cargo tiffin build\n  tiffin install target/tiffin/{name}-0.1.0.tiffin");
+    println!("Next:\n  cd {path}\n  cargo tiffin setup     # once per computer\n  cargo tiffin keygen    # once per developer\n  cargo tiffin build\n  tiffin install target/tiffin/{name}-0.1.0.tfn");
     Ok(())
 }
 
@@ -432,7 +432,7 @@ fn cmd_build(a: &[String]) -> Res<()> {
         let elf = compile(&ws, app, a.has("--locked"))?;
         let p = Package::build(&key, app.meta.clone(), app.permissions, elf).map_err(|e| format!("{}: {e}", app.package))?;
         p.check().map_err(|e| format!("{}: self-check failed: {e}", app.package))?;
-        let out = out_dir.join(format!("{}-{}.tiffin", app.bin, app.meta.version));
+        let out = out_dir.join(format!("{}-{}.tfn", app.bin, app.meta.version));
         std::fs::write(&out, p.to_zip()?).map_err(|e| format!("{}: {e}", out.display()))?;
         println!("{}: signed with {key_src}", out.display());
         describe(&p);

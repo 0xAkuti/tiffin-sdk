@@ -1,6 +1,6 @@
 # Packages, releases and indexes
 
-## `.tiffin` (format 2)
+## `.tfn` (format 2)
 
 A zip with five files:
 
@@ -47,8 +47,8 @@ The zip has fixed timestamps and file order, so the same build gives the same fi
 
 ## GitHub releases
 
-A release of an app's repository carries one `.tiffin` asset per app, named
-`NAME-VERSION.tiffin`. `tiffin install github:OWNER/REPO` takes the latest release;
+A release of an app's repository carries one `.tfn` asset per app, named
+`NAME-VERSION.tfn`. `tiffin install github:OWNER/REPO` takes the latest release;
 `@TAG` a given one; `#NAME` picks an app when a release has several.
 
 ## App indexes (format 1)

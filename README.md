@@ -9,8 +9,8 @@ cargo tiffin setup                  # once per computer: Rust 1.98.1 and the Xou
 cargo tiffin keygen                 # once per developer: your signing key (back it up)
 cargo tiffin new hello --id com.example.hello
 cd hello
-cargo tiffin build                  # target/tiffin/hello-0.1.0.tiffin, signed
-tiffin install target/tiffin/hello-0.1.0.tiffin      # on the device plugged into this computer
+cargo tiffin build                  # target/tiffin/hello-0.1.0.tfn, signed
+tiffin install target/tiffin/hello-0.1.0.tfn      # on the device plugged into this computer
 python3 host/hello.py hello world
 ```
 
@@ -22,7 +22,7 @@ it with `tiffin install github:you/hello` (the `tiffin` CLI is in the
 | --- | --- |
 | [`tiffin-app`](crates/tiffin-app) | The device API: your app's identity, its own X25519 keys, sealed storage, frames from host programs |
 | [`cargo-tiffin`](cargo-tiffin) | `new`, `setup`, `keygen`, `build`, `verify`, `info`, `index` |
-| [`tiffin-package`](crates/tiffin-package) | The `.tiffin` format: runtime image, code hash, signatures |
+| [`tiffin-package`](crates/tiffin-package) | The `.tfn` format: runtime image, code hash, signatures |
 | [`tiffin-manifest`](crates/tiffin-manifest) | The signed app manifest the device verifies |
 | [`docker/`](docker) | A builder image with everything installed |
 

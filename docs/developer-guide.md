@@ -129,9 +129,9 @@ collections); the crates.io ecosystem works if it builds for `riscv32imac-unknow
 
 ```sh
 cargo tiffin build                # release build, signed, packaged; checks itself
-tiffin install target/tiffin/notes-0.1.0.tiffin --ram    # until the next reboot, no owner needed
+tiffin install target/tiffin/notes-0.1.0.tfn --ram    # until the next reboot, no owner needed
 tiffin send com.example.notes 01   # one raw frame
-tiffin install target/tiffin/notes-0.1.0.tiffin          # keep it (asks to set up the owner once)
+tiffin install target/tiffin/notes-0.1.0.tfn          # keep it (asks to set up the owner once)
 ```
 
 `cargo tiffin build` refuses system permissions and images over 256 KB (keep `lto` and
@@ -157,7 +157,7 @@ Other languages: the frame format and the USB interface are in Tiffin `docs/usb-
 2. Bump `version` in `Cargo.toml`, commit, `git tag v0.2.0 && git push --tags`.
 
 The workflow builds with `--locked` (commit `Cargo.lock`), checks that the tag matches the
-version, signs, and attaches `notes-0.2.0.tiffin` to a GitHub release. Users run
+version, signs, and attaches `notes-0.2.0.tfn` to a GitHub release. Users run
 `tiffin install github:you/notes` the first time and `tiffin update` after that. The device keeps
 the app's keys across versions and refuses to go back to an older version.
 
@@ -166,7 +166,7 @@ Several apps in one repository: give each its own package with `[package.metadat
 `NAME-vX.Y.Z` tags with `-p NAME`; users pick one with `github:you/repo#NAME`.
 
 **App indexes** make apps findable by name (`tiffin search`, `tiffin install notes`). An index is a
-JSON file anyone can host; `cargo tiffin index --source github:you/notes target/tiffin/*.tiffin`
+JSON file anyone can host; `cargo tiffin index --source github:you/notes target/tiffin/*.tfn`
 writes the entries, including your developer key: an index vouches for who the developer of
 each app is, and `tiffin` refuses a package signed by anyone else.
 
@@ -177,7 +177,7 @@ Anyone can check that a release is built from the source it claims:
 
 ```sh
 git clone https://github.com/you/notes && cd notes && git checkout v0.2.0
-cargo tiffin verify ~/Downloads/notes-0.2.0.tiffin
+cargo tiffin verify ~/Downloads/notes-0.2.0.tfn
 # same code: this source builds exactly the code the developer signed
 ```
 
