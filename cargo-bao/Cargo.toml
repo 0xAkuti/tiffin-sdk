@@ -1,0 +1,16 @@
+[package]
+name = "cargo-bao"
+description = "Create, build, sign and package Bao apps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+bao-manifest = { path = "../crates/bao-manifest", version = "0.1.0" }
+bao-package = { path = "../crates/bao-package", version = "0.1.0" }
+ed25519-dalek = "2.1"
+getrandom = "0.2"
+serde_json = "1"
+sha2 = "0.10.8"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }

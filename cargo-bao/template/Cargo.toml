@@ -1,0 +1,33 @@
+[package]
+name = "@@name@@"
+version = "0.1.0"
+edition = "2021"
+description = "A Bao app"
+license = "Apache-2.0"
+
+[dependencies]
+bao-app = @@bao_app_dep@@
+log = "0.4"
+
+# The app as the device knows it (bao-sdk docs/developer-guide.md).
+[package.metadata.bao]
+# Your app's unique id, reverse-DNS style. Its keys belong to (your developer key, this id):
+# a different id is a different app, without access to the old one's keys or sealed data.
+id = "@@id@@"
+# keys: its own keys and sealed storage. usb-frames: talk to programs on the computer.
+# user-presence: ask for a touch.
+permissions = ["keys", "usb-frames"]
+# The version the device compares is derived from `version` above
+# (MAJOR * 1000000 + MINOR * 1000 + PATCH); set it yourself with:
+# app-version = 1
+
+# A program on the computer that goes with the app, shown to people who install it:
+# [package.metadata.bao.host-tool]
+# name = "@@name@@-cli"
+# install = "pipx install @@name@@-cli"
+# url = "https://example.com/@@name@@"
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = "s"
