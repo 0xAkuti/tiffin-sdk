@@ -31,7 +31,7 @@ const SYSROOT_URL: &str =
 const SYSROOT_SHA256: &str = "e33e056f8d2d8d7d7d86fdb960f82efa29208556f13f387138567824eca8055a";
 const TARGET: &str = "riscv32imac-unknown-xous-elf";
 /// Where `cargo bao new` gets the SDK from until it is on crates.io.
-const SDK_GIT: &str = "https://github.com/OWNER/bao-sdk";
+const SDK_GIT: &str = "https://github.com/0xAkuti/bao-sdk";
 
 type Res<T> = Result<T, String>;
 

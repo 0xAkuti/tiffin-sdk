@@ -20,10 +20,10 @@ Apps can't see each other's memory, keys or frames, and can't get system permiss
 You need Rust (rustup) and, to install on a device, the `bao` CLI.
 
 ```sh
-cargo install --git https://github.com/OWNER/bao-sdk cargo-bao
+cargo install --git https://github.com/0xAkuti/bao-sdk cargo-bao
 cargo bao setup        # installs rustc 1.98.1 and the Xous std library (checked by SHA-256)
 cargo bao keygen       # ~/.config/bao/developer.key
-pipx install git+https://github.com/OWNER/bao        # the bao CLI, for the device
+pipx install git+https://github.com/0xAkuti/bao        # the bao CLI, for the device
 ```
 
 No Rust on the machine? The builder image has it all:
@@ -58,7 +58,7 @@ version = "0.1.0"
 description = "Notes only this device can read"   # shown to people installing it
 
 [dependencies]
-bao-app = { git = "https://github.com/OWNER/bao-sdk" }
+bao-app = { git = "https://github.com/0xAkuti/bao-sdk" }
 
 [package.metadata.bao]
 id = "com.example.notes"              # unique; reverse-DNS of a name you control

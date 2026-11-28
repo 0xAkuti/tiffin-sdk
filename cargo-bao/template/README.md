@@ -1,6 +1,6 @@
 # @@name@@
 
-A [Bao](https://github.com/OWNER/bao) app, made with `cargo bao new`.
+A [Bao](https://github.com/0xAkuti/bao) app, made with `cargo bao new`.
 
 ```sh
 cargo bao build                  # target/bao/@@name@@-0.1.0.baopkg, signed with your developer key

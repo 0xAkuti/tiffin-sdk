@@ -4,7 +4,7 @@ Build apps for Bao devices, in your own repository, and publish them so people c
 them with one command.
 
 ```sh
-cargo install --git https://github.com/OWNER/bao-sdk cargo-bao
+cargo install --git https://github.com/0xAkuti/bao-sdk cargo-bao
 cargo bao setup                  # once per computer: Rust 1.98.1 and the Xous target
 cargo bao keygen                 # once per developer: your signing key (back it up)
 cargo bao new hello --id com.example.hello
@@ -16,7 +16,7 @@ python3 host/hello.py hello world
 
 Push a tag and the generated GitHub workflow publishes a signed release; anyone then installs
 it with `bao install github:you/hello` (the `bao` CLI is in the
-[Bao repository](https://github.com/OWNER/bao): `pipx install git+https://github.com/OWNER/bao`).
+[Bao repository](https://github.com/0xAkuti/bao): `pipx install git+https://github.com/0xAkuti/bao`).
 
 | Part | What |
 | --- | --- |
