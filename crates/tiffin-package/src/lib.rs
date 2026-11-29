@@ -123,7 +123,8 @@ pub fn perm_help(name: &str) -> &'static str {
     match name {
         "keys" => "its own keys and sealed storage (no other app can use them)",
         "usb-frames" => "talk to programs on the computer it is plugged into, through the USB router",
-        "user-presence" => "ask for a touch on the device",
+        "user-presence" => "ask you to press the device's button",
+        "fido" => "be your FIDO security key: browsers use it to register and sign in to websites",
         "host-console" => "SYSTEM: the USB console and keystrokes to the computer",
         "reset" => "SYSTEM: reset the device",
         "keystore-admin" => "SYSTEM: raw key store operations",
