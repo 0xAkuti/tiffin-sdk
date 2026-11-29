@@ -62,7 +62,7 @@ tiffin-app = { git = "https://github.com/0xAkuti/tiffin-sdk" }
 
 [package.metadata.tiffin]
 id = "com.example.notes"              # unique; reverse-DNS of a name you control
-permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido
+permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido, storage
 # app-version = 7                     # default: MAJOR*1000000 + MINOR*1000 + PATCH
 
 [package.metadata.tiffin.host-tool]      # optional: what users need on the computer
@@ -77,6 +77,7 @@ url = "https://example.com/notes"
 | `usb-frames` | receive frames from programs on the computer |
 | `user-presence` | wait for the user to touch the device (the PB1 pin on a Dabao) or press its button (PROG) |
 | `fido` | be the device's FIDO security key: the FIDO HID interface browsers use (one app at a time) |
+| `storage` | keep small records on the device, sealed for the app |
 
 Ask only for what the app needs: people see the list before they install.
 
@@ -116,6 +117,8 @@ fn main() -> ! {
 | `app.p256_public(purpose, input)` | public key (x \|\| y) of your P-256 key for `purpose` and a 32-byte `input` (each input is another key) |
 | `app.p256_sign(purpose, input, digest)` | ECDSA signature (r \|\| s) of a SHA-256 digest; the private key stays in the key service |
 | `app.random()` | 32 bytes from the true random number generator |
+| `app.data_read(id)` / `data_write(id, bytes)` | a record (`storage`): up to 432 bytes under a `u16` id; a write is all or nothing |
+| `app.data_delete(id)` / `data_list()` / `data_room()` | remove one; your ids; how many more you can add |
 | `app.wait_for_press(ms)` | `Ok` when the user presses the button (`user-presence`, at most 30 s per call) |
 | `app.fido_recv(ms)` / `app.fido_send(report)` | 64-byte reports on the FIDO HID interface (`fido`) |
 | `app.serve(f)` / `listen()` + `reply()` | frames from host programs |
@@ -191,7 +194,11 @@ cargo tiffin verify ~/Downloads/notes-0.2.0.tfn
 
 - Runtime image up to 256 KB; three apps kept on a device at once (plus any number until reboot).
 - 2048-byte frames; 256-byte sealed secrets.
-- No storage on the device besides sealed blobs the host keeps.
+- Storage on the device: records of up to 432 bytes, sealed for the app (no other app, and
+  nothing reading the chip's memory without the device's key, can read or change them). The
+  device holds 128 for all apps together, an app at most 96. They stay when the app is
+  removed (like its keys), so installing it again brings them back. Bigger data: seal it and
+  let the host keep it.
 - On a Dabao, `wait_for_press` is answered by a touch of the PB1 pin (USB stays up) or a PROG
   press. PROG disconnects USB until it is released: a reply sent right after a press is
   usually lost, and the host has to repeat its request (the next wait within 10 s returns at

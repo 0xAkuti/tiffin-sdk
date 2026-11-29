@@ -27,6 +27,10 @@ it started the app (from the developer-signed manifest). No request carries cred
 | 8194 | X25519 agree | `keys` |
 | 8197 | seal | `keys` |
 | 8198 | unseal | `keys` |
+| 8202 | P-256 public key | `keys` |
+| 8203 | P-256 sign | `keys` |
+| 8204 | random | verified identity |
+| 8205 | app data | `storage` |
 
 Result word (first 4 bytes of key operations): 0 ok, 1 no verified identity, 2 no permission,
 3 bad input, 4 not ready (no master secret), `0xffffffff` no answer (client's initial value).
@@ -73,6 +77,22 @@ Blob: version byte 1, 12-byte nonce, ciphertext, 16-byte tag (AES-256-GCM-SIV un
 derivation with kind `seal`, associated data `"tiffin.seal.v1\0" || u8(len(purpose)) || purpose`).
 Unseal answers bad input for any blob that isn't
 this identity's and purpose's, or was changed.
+
+**App data** (8205), 448 bytes:
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | result: as above, and 5 not found, 6 full, 7 write failed |
+| 4 | 1 | op: 1 read, 2 write, 3 delete, 4 list, 5 room |
+| 6 | 2 | record id |
+| 8 | 2 | data length |
+| 16 | ≤ 432 | in: the record (write); out: the record (read), the ids as u16 (list), or the records the app can still add and 432, as u16 (room) |
+
+The key service keeps records in a 64 KiB RRAM region of 512-byte slots, each sealed with
+AES-256-GCM-SIV under the derivation above with kind `data` and an empty purpose; the slot
+header (owner identity, id, length, sequence number) is the associated data. A write puts the
+new version in a free slot and clears the old one only then, so after a power cut a record is
+its old or its new version. Details: Tiffin `docs/app-data.md`.
 
 ## USB router
 
