@@ -62,7 +62,7 @@ tiffin-app = { git = "https://github.com/0xAkuti/tiffin-sdk" }
 
 [package.metadata.tiffin]
 id = "com.example.notes"              # unique; reverse-DNS of a name you control
-permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence
+permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido
 # app-version = 7                     # default: MAJOR*1000000 + MINOR*1000 + PATCH
 
 [package.metadata.tiffin.host-tool]      # optional: what users need on the computer
@@ -75,7 +75,8 @@ url = "https://example.com/notes"
 | --- | --- |
 | `keys` | use its keys and sealed storage |
 | `usb-frames` | receive frames from programs on the computer |
-| `user-presence` | ask for a touch (reserved; no device support yet) |
+| `user-presence` | wait for the user to press the device's button (PROG on a Dabao) |
+| `fido` | be the device's FIDO security key: the FIDO HID interface browsers use (one app at a time) |
 
 Ask only for what the app needs: people see the list before they install.
 
@@ -112,6 +113,11 @@ fn main() -> ! {
 | `app.x25519_agree(purpose, peer)` | the X25519 shared secret with `peer` (zeroed on drop) |
 | `app.seal(purpose, secret)` | a blob of `secret.len() + 29` bytes |
 | `app.unseal(purpose, blob)` | the secret (zeroed on drop), or `BadInput` |
+| `app.p256_public(purpose, input)` | public key (x \|\| y) of your P-256 key for `purpose` and a 32-byte `input` (each input is another key) |
+| `app.p256_sign(purpose, input, digest)` | ECDSA signature (r \|\| s) of a SHA-256 digest; the private key stays in the key service |
+| `app.random()` | 32 bytes from the true random number generator |
+| `app.wait_for_press(ms)` | `Ok` when the user presses the button (`user-presence`, at most 30 s per call) |
+| `app.fido_recv(ms)` / `app.fido_send(report)` | 64-byte reports on the FIDO HID interface (`fido`) |
 | `app.serve(f)` / `listen()` + `reply()` | frames from host programs |
 
 Purposes keep uses apart: the key for `"age"` has nothing to do with the key for `"backup"`.
@@ -185,7 +191,9 @@ cargo tiffin verify ~/Downloads/notes-0.2.0.tfn
 
 - Runtime image up to 256 KB; three apps kept on a device at once (plus any number until reboot).
 - 2048-byte frames; 256-byte sealed secrets.
-- No touch confirmation yet (`user-presence` is reserved), no randomness call, no storage on
-  the device besides sealed blobs the host keeps.
+- No storage on the device besides sealed blobs the host keeps.
+- On a Dabao, pressing PROG disconnects USB until it is released: a reply sent right after
+  `wait_for_press` returns is usually lost, and the host has to repeat its request (the next
+  wait within 10 s returns at once). Browsers do this for FIDO; your host program must too.
 - Apps installed at runtime are mapped read-write-execute (firmware apps get per-section
   permissions).

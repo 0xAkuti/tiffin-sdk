@@ -2,8 +2,8 @@
 
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::wire::{self, frame, key_op, seal_op};
-use crate::{FrameError, Identity, KeyError};
+use crate::wire::{self, frame, hid, key_op, p256_op, random_op, seal_op};
+use crate::{FrameError, HidError, Identity, KeyError};
 
 /// One page lent to a service. Zeroed and unmapped on drop: pages carry keys and secrets.
 struct Page(xous::MemoryRange);
@@ -130,6 +130,77 @@ impl App {
     /// purpose's or was changed.
     pub fn unseal(&self, purpose: &str, blob: &[u8]) -> Result<Zeroizing<Vec<u8>>, KeyError> {
         self.seal_op(wire::OP_UNSEAL, purpose, blob)
+    }
+
+    fn p256_op(&self, op: usize, purpose: &str, input: &[u8; 32], digest: &[u8; 32]) -> Result<[u8; 64], KeyError> {
+        if !wire::valid_purpose(purpose) {
+            return Err(KeyError::BadInput);
+        }
+        let mut p = Page::new().map_err(|_| KeyError::NoAnswer)?;
+        p256_op::request(p.bytes(), purpose.as_bytes(), input, digest);
+        p.lend_mut(self.keys, op).map_err(|_| KeyError::NoAnswer)?;
+        let (r, out) = p256_op::result(p.bytes());
+        match KeyError::from_word(r) {
+            None => Ok(out),
+            Some(e) => Err(e),
+        }
+    }
+
+    /// Public key (x || y) of this app's P-256 key for `purpose` and `input`. Each `input`
+    /// names another key, so one purpose holds as many keys as the app needs (for example one
+    /// per FIDO credential). Needs `keys`.
+    pub fn p256_public(&self, purpose: &str, input: &[u8; 32]) -> Result<[u8; 64], KeyError> {
+        self.p256_op(wire::OP_P256_PUBLIC, purpose, input, &[0; 32])
+    }
+
+    /// ECDSA P-256 signature (r || s) of a SHA-256 `digest` with that key. The private key
+    /// never leaves the key service. Needs `keys`.
+    pub fn p256_sign(&self, purpose: &str, input: &[u8; 32], digest: &[u8; 32]) -> Result<[u8; 64], KeyError> {
+        self.p256_op(wire::OP_P256_SIGN, purpose, input, digest)
+    }
+
+    /// 32 bytes from the device's true random number generator.
+    pub fn random(&self) -> Result<[u8; 32], KeyError> {
+        let mut p = Page::new().map_err(|_| KeyError::NoAnswer)?;
+        random_op::request(p.bytes());
+        p.lend_mut(self.keys, wire::OP_RANDOM).map_err(|_| KeyError::NoAnswer)?;
+        let (r, out) = random_op::result(p.bytes());
+        match KeyError::from_word(r) {
+            None => Ok(out),
+            Some(e) => Err(e),
+        }
+    }
+
+    fn hid_op(&self, op: usize, arg: u32, report: Option<&[u8; 64]>) -> Result<[u8; 64], HidError> {
+        let mut p = Page::new().map_err(|_| HidError::NoAnswer)?;
+        hid::write(p.bytes(), hid::WAIT, arg, report);
+        p.lend_mut(self.usb, op).map_err(|_| HidError::NoAnswer)?;
+        let (code, out) = hid::read(p.bytes());
+        match HidError::from_word(code) {
+            None => Ok(out),
+            Some(e) => Err(e),
+        }
+    }
+
+    /// Next 64-byte report from the host on the FIDO HID interface (CTAPHID), waiting up to
+    /// `timeout_ms` (0: don't wait; `u32::MAX`: for ever). Needs `fido`; the first app that
+    /// uses the interface holds it.
+    pub fn fido_recv(&self, timeout_ms: u32) -> Result<[u8; 64], HidError> {
+        self.hid_op(wire::OP_FIDO_RECV, timeout_ms, None)
+    }
+
+    /// Sends one 64-byte report to the host on the FIDO HID interface. Needs `fido`.
+    pub fn fido_send(&self, report: &[u8; 64]) -> Result<(), HidError> {
+        self.hid_op(wire::OP_FIDO_SEND, 0, Some(report)).map(|_| ())
+    }
+
+    /// Waits up to `timeout_ms` (at most 30 s) for the user to press PROG. Needs
+    /// `user-presence`. On a Dabao the press disconnects USB until it is released, so a reply
+    /// sent right after `Ok` is usually lost; the host repeats its request once the device is
+    /// back, and the next wait within 10 s returns `Ok` at once (one press, one repeat). A
+    /// press while nothing waits counts for nothing.
+    pub fn wait_for_press(&self, timeout_ms: u32) -> Result<(), HidError> {
+        self.hid_op(wire::OP_PRESENCE_WAIT, timeout_ms, None).map(|_| ())
     }
 
     /// Waits for the next frame a host program sends to this app. Needs `usb-frames`.

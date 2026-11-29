@@ -13,9 +13,16 @@ pub const OP_X25519_PUBLIC: usize = 8193;
 pub const OP_X25519_AGREE: usize = 8194;
 pub const OP_SEAL: usize = 8197;
 pub const OP_UNSEAL: usize = 8198;
+pub const OP_P256_PUBLIC: usize = 8202;
+pub const OP_P256_SIGN: usize = 8203;
+pub const OP_RANDOM: usize = 8204;
 /// USB router opcodes (lent page, `PAGE` bytes).
 pub const OP_FRAME_LISTEN: usize = 1280;
 pub const OP_FRAME_REPLY: usize = 1281;
+/// FIDO HID interface and user presence (lent page, `PAGE` bytes; layout in [`hid`]).
+pub const OP_FIDO_RECV: usize = 1283;
+pub const OP_FIDO_SEND: usize = 1284;
+pub const OP_PRESENCE_WAIT: usize = 1285;
 
 /// Every request lends one page of this size.
 pub const PAGE: usize = 4096;
@@ -99,6 +106,63 @@ pub mod seal_op {
     }
 }
 
+/// `OP_P256_PUBLIC` / `OP_P256_SIGN` page: result u32, purpose_len u32, purpose[32],
+/// input[32], digest[32], output[64] (x || y, or r || s).
+pub mod p256_op {
+    pub const LEN: usize = 168;
+
+    pub fn request(page: &mut [u8], purpose: &[u8], input: &[u8; 32], digest: &[u8; 32]) {
+        super::key_op::request(page, purpose, input);
+        page[72..104].copy_from_slice(digest);
+        page[104..LEN].fill(0);
+    }
+
+    pub fn result(page: &[u8]) -> (u32, [u8; 64]) { (super::u32_at(page, 0), page[104..LEN].try_into().unwrap()) }
+}
+
+/// `OP_RANDOM` page: result u32, 32 random bytes.
+pub mod random_op {
+    pub const LEN: usize = 36;
+
+    pub fn request(page: &mut [u8]) {
+        page[..LEN].fill(0);
+        page[0..4].copy_from_slice(&super::KEY_NO_ANSWER.to_le_bytes());
+    }
+
+    pub fn result(page: &[u8]) -> (u32, [u8; 32]) { (super::u32_at(page, 0), page[4..36].try_into().unwrap()) }
+}
+
+/// FIDO HID page (`OP_FIDO_RECV`, `OP_FIDO_SEND`, `OP_PRESENCE_WAIT`): code u32, arg u32,
+/// report[64]. `arg` is a timeout in ms (`OP_FIDO_RECV`: 0 answers at once, `u32::MAX` waits
+/// for ever; `OP_PRESENCE_WAIT`: at most 30 s).
+pub mod hid {
+    pub const REPORT: usize = 64;
+    pub const DATA: usize = 8;
+    pub const LEN: usize = DATA + REPORT;
+    /// The client's initial value; still set if the service refused the request.
+    pub const WAIT: u32 = 0;
+    pub const OK: u32 = 1;
+    pub const TIMEOUT: u32 = 2;
+    /// No `fido` / `user-presence`, another app holds the FIDO interface, or the app is
+    /// being unloaded.
+    pub const DENIED: u32 = 3;
+    /// USB is not connected (for example, PROG is held down).
+    pub const HANGUP: u32 = 4;
+    /// Another app is waiting for a press.
+    pub const BUSY: u32 = 5;
+
+    pub fn write(p: &mut [u8], code: u32, arg: u32, report: Option<&[u8; REPORT]>) {
+        p[..LEN].fill(0);
+        p[0..4].copy_from_slice(&code.to_le_bytes());
+        p[4..8].copy_from_slice(&arg.to_le_bytes());
+        if let Some(r) = report {
+            p[DATA..LEN].copy_from_slice(r);
+        }
+    }
+
+    pub fn read(p: &[u8]) -> (u32, [u8; REPORT]) { (super::u32_at(p, 0), p[DATA..LEN].try_into().unwrap()) }
+}
+
 /// Frame page (`OP_FRAME_LISTEN` / `OP_FRAME_REPLY`): status u32, payload_len u32, seq u32,
 /// 20 zero bytes, payload.
 pub mod frame {
@@ -136,6 +200,25 @@ pub mod frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hid_and_p256_layouts() {
+        let mut p = [0xAAu8; 200];
+        hid::write(&mut p, hid::WAIT, 1500, Some(&[7; 64]));
+        assert_eq!(&p[0..8], &[0, 0, 0, 0, 0xDC, 0x05, 0, 0]);
+        assert_eq!(hid::read(&p), (hid::WAIT, [7; 64]));
+        assert_eq!(p[hid::LEN], 0xAA);
+
+        p256_op::request(&mut p, b"fido", &[1; 32], &[2; 32]);
+        assert_eq!(&p[4..8], &4u32.to_le_bytes());
+        assert_eq!(&p[8..12], b"fido");
+        assert_eq!(&p[40..72], &[1; 32]);
+        assert_eq!(&p[72..104], &[2; 32]);
+        assert_eq!(p256_op::result(&p), (KEY_NO_ANSWER, [0; 64]));
+
+        random_op::request(&mut p);
+        assert_eq!(random_op::result(&p), (KEY_NO_ANSWER, [0; 32]));
+    }
 
     #[test]
     fn key_op_layout() {

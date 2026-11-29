@@ -104,6 +104,37 @@ impl KeyError {
     }
 }
 
+/// Why a FIDO HID or user-presence call failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HidError {
+    /// Nothing arrived in time (receive), or no press in time (presence).
+    Timeout,
+    /// No `fido` / `user-presence` permission, another app holds the FIDO interface, or the
+    /// app is being unloaded.
+    Denied,
+    /// USB is not connected: the report was not sent. On a Dabao a PROG press disconnects USB
+    /// until it is released; the host sends its request again afterwards.
+    Hangup,
+    /// Another app is waiting for a press.
+    Busy,
+    /// The service did not answer.
+    NoAnswer,
+}
+
+impl HidError {
+    /// `None` for `hid::OK`.
+    pub fn from_word(w: u32) -> Option<Self> {
+        match w {
+            wire::hid::OK => None,
+            wire::hid::TIMEOUT => Some(Self::Timeout),
+            wire::hid::DENIED | wire::hid::WAIT => Some(Self::Denied),
+            wire::hid::HANGUP => Some(Self::Hangup),
+            wire::hid::BUSY => Some(Self::Busy),
+            _ => Some(Self::NoAnswer),
+        }
+    }
+}
+
 /// Why the router gave no frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameError {
