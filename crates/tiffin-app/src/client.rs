@@ -194,11 +194,13 @@ impl App {
         self.hid_op(wire::OP_FIDO_SEND, 0, Some(report)).map(|_| ())
     }
 
-    /// Waits up to `timeout_ms` (at most 30 s) for the user to press PROG. Needs
-    /// `user-presence`. On a Dabao the press disconnects USB until it is released, so a reply
-    /// sent right after `Ok` is usually lost; the host repeats its request once the device is
-    /// back, and the next wait within 10 s returns `Ok` at once (one press, one repeat). A
-    /// press while nothing waits counts for nothing.
+    /// Waits up to `timeout_ms` (at most 30 s) for the user to touch the device's touch pad
+    /// (PB1 on a Dabao) or press PROG. Needs `user-presence`. A touch keeps USB up: reply right
+    /// away. A PROG press on a Dabao disconnects USB until it is released, so a reply sent
+    /// right after `Ok` is usually lost; the host repeats its request once the device is back,
+    /// and the next wait within 10 s returns `Ok` at once (one press, one repeat). A touch or
+    /// press while nothing waits counts for nothing (but one that is still held when the next
+    /// wait begins does, once).
     pub fn wait_for_press(&self, timeout_ms: u32) -> Result<(), HidError> {
         self.hid_op(wire::OP_PRESENCE_WAIT, timeout_ms, None).map(|_| ())
     }

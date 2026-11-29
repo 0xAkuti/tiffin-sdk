@@ -75,7 +75,7 @@ url = "https://example.com/notes"
 | --- | --- |
 | `keys` | use its keys and sealed storage |
 | `usb-frames` | receive frames from programs on the computer |
-| `user-presence` | wait for the user to press the device's button (PROG on a Dabao) |
+| `user-presence` | wait for the user to touch the device (the PB1 pin on a Dabao) or press its button (PROG) |
 | `fido` | be the device's FIDO security key: the FIDO HID interface browsers use (one app at a time) |
 
 Ask only for what the app needs: people see the list before they install.
@@ -192,8 +192,9 @@ cargo tiffin verify ~/Downloads/notes-0.2.0.tfn
 - Runtime image up to 256 KB; three apps kept on a device at once (plus any number until reboot).
 - 2048-byte frames; 256-byte sealed secrets.
 - No storage on the device besides sealed blobs the host keeps.
-- On a Dabao, pressing PROG disconnects USB until it is released: a reply sent right after
-  `wait_for_press` returns is usually lost, and the host has to repeat its request (the next
-  wait within 10 s returns at once). Browsers do this for FIDO; your host program must too.
+- On a Dabao, `wait_for_press` is answered by a touch of the PB1 pin (USB stays up) or a PROG
+  press. PROG disconnects USB until it is released: a reply sent right after a press is
+  usually lost, and the host has to repeat its request (the next wait within 10 s returns at
+  once). Tell users to touch PB1; a host program should still repeat a lost request.
 - Apps installed at runtime are mapped read-write-execute (firmware apps get per-section
   permissions).
