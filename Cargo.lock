@@ -24,39 +24,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
-name = "tiffin-app"
-version = "0.1.0"
-dependencies = [
- "tiffin-manifest",
- "log",
- "xous",
- "xous-api-log",
- "xous-api-names",
- "zeroize",
-]
-
-[[package]]
-name = "tiffin-manifest"
-version = "0.1.0"
-dependencies = [
- "digest",
- "sha2",
-]
-
-[[package]]
-name = "tiffin-package"
-version = "0.1.0"
-dependencies = [
- "tiffin-manifest",
- "ed25519-dalek",
- "serde",
- "serde_json",
- "sha2",
- "xmas-elf",
- "zip",
-]
-
-[[package]]
 name = "base64ct"
 version = "1.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -116,12 +83,12 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 name = "cargo-tiffin"
 version = "0.1.0"
 dependencies = [
- "tiffin-manifest",
- "tiffin-package",
  "ed25519-dalek",
  "getrandom",
  "serde_json",
  "sha2",
+ "tiffin-manifest",
+ "tiffin-package",
  "zip",
 ]
 
@@ -676,6 +643,39 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tiffin-app"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "tiffin-manifest",
+ "xous",
+ "xous-api-log",
+ "xous-api-names",
+ "zeroize",
+]
+
+[[package]]
+name = "tiffin-manifest"
+version = "0.1.0"
+dependencies = [
+ "digest",
+ "sha2",
+]
+
+[[package]]
+name = "tiffin-package"
+version = "0.1.0"
+dependencies = [
+ "ed25519-dalek",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tiffin-manifest",
+ "xmas-elf",
+ "zip",
 ]
 
 [[package]]
