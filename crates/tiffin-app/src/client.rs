@@ -3,7 +3,7 @@
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::wire::{self, frame, hid, key_op, p256_op, random_op, seal_op};
-use crate::{FrameError, HidError, Identity, KeyError};
+use crate::{DataError, FrameError, HidError, Identity, KeyError};
 
 /// One page lent to a service. Zeroed and unmapped on drop: pages carry keys and secrets.
 struct Page(xous::MemoryRange);
@@ -169,6 +169,52 @@ impl App {
             None => Ok(out),
             Some(e) => Err(e),
         }
+    }
+
+    fn data_op(&self, op: u8, id: u16, data: &[u8]) -> Result<Zeroizing<Vec<u8>>, DataError> {
+        if data.len() > wire::data::MAX_RECORD {
+            return Err(DataError::BadInput);
+        }
+        let mut p = Page::new().map_err(|_| DataError::NoAnswer)?;
+        wire::data::request(p.bytes(), op, id, data);
+        p.lend_mut(self.keys, wire::OP_DATA).map_err(|_| DataError::NoAnswer)?;
+        let (r, out) = wire::data::result(p.bytes());
+        match DataError::from_word(r) {
+            None => Ok(Zeroizing::new(out.to_vec())),
+            Some(e) => Err(e),
+        }
+    }
+
+    /// Record `id` of this app's data on the device (`docs/app-data.md`), or `None`. Needs
+    /// `storage`. Records are sealed for this app: no other app, and nothing that reads the
+    /// chip's memory without the device's key, can read or change them.
+    pub fn data_read(&self, id: u16) -> Result<Option<Zeroizing<Vec<u8>>>, DataError> {
+        match self.data_op(wire::data::READ, id, &[]) {
+            Ok(d) => Ok(Some(d)),
+            Err(DataError::NotFound) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Writes record `id` (at most [`wire::data::MAX_RECORD`] bytes). All or nothing: if
+    /// power goes, the record is the old version or the new one.
+    pub fn data_write(&self, id: u16, data: &[u8]) -> Result<(), DataError> {
+        self.data_op(wire::data::WRITE, id, data).map(|_| ())
+    }
+
+    /// Deletes record `id`; `NotFound` if there was none.
+    pub fn data_delete(&self, id: u16) -> Result<(), DataError> { self.data_op(wire::data::DELETE, id, &[]).map(|_| ()) }
+
+    /// The ids of this app's records, ascending.
+    pub fn data_list(&self) -> Result<Vec<u16>, DataError> {
+        let out = self.data_op(wire::data::LIST, 0, &[])?;
+        Ok(out.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
+    }
+
+    /// How many more records this app can add now.
+    pub fn data_room(&self) -> Result<usize, DataError> {
+        let out = self.data_op(wire::data::ROOM, 0, &[])?;
+        Ok(out.get(..2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as usize))
     }
 
     fn hid_op(&self, op: usize, arg: u32, report: Option<&[u8; 64]>) -> Result<[u8; 64], HidError> {

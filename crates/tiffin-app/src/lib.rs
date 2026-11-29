@@ -74,6 +74,45 @@ impl Identity {
     }
 }
 
+/// Why an app data request failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DataError {
+    /// The app has no verified identity.
+    NoIdentity,
+    /// The manifest lacks the `storage` permission.
+    NoPermission,
+    /// A record longer than [`wire::data::MAX_RECORD`].
+    BadInput,
+    /// The device has no master secret yet, or no data region.
+    NotReady,
+    /// No such record (delete).
+    NotFound,
+    /// The device's data region is full, or the app has its share.
+    Full,
+    /// Writing to the device failed; the old version of the record is still there.
+    WriteFailed,
+    /// The key service did not answer.
+    NoAnswer,
+}
+
+impl DataError {
+    /// `None` for `OK`.
+    pub fn from_word(w: u32) -> Option<Self> {
+        use wire::data::*;
+        match w {
+            OK => None,
+            NO_IDENTITY => Some(Self::NoIdentity),
+            NO_PERMISSION => Some(Self::NoPermission),
+            BAD_INPUT => Some(Self::BadInput),
+            NOT_READY => Some(Self::NotReady),
+            NOT_FOUND => Some(Self::NotFound),
+            FULL => Some(Self::Full),
+            WRITE_FAILED => Some(Self::WriteFailed),
+            _ => Some(Self::NoAnswer),
+        }
+    }
+}
+
 /// Why the key service refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyError {

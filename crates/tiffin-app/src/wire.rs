@@ -16,6 +16,8 @@ pub const OP_UNSEAL: usize = 8198;
 pub const OP_P256_PUBLIC: usize = 8202;
 pub const OP_P256_SIGN: usize = 8203;
 pub const OP_RANDOM: usize = 8204;
+/// The app's records on the device (layout in [`data`]).
+pub const OP_DATA: usize = 8205;
 /// USB router opcodes (lent page, `PAGE` bytes).
 pub const OP_FRAME_LISTEN: usize = 1280;
 pub const OP_FRAME_REPLY: usize = 1281;
@@ -132,6 +134,46 @@ pub mod random_op {
     pub fn result(page: &[u8]) -> (u32, [u8; 32]) { (super::u32_at(page, 0), page[4..36].try_into().unwrap()) }
 }
 
+/// `OP_DATA` page (`docs/app-abi.md`): result u32 at 0, op u8 at 4, record id u16 at 6,
+/// length u16 at 8, data at 16. `LIST` answers ids (u16 each); `ROOM` answers the records the
+/// app can still add (u16) and [`data::MAX_RECORD`] (u16).
+pub mod data {
+    /// Largest record.
+    pub const MAX_RECORD: usize = 432;
+    pub const DATA: usize = 16;
+    pub const LEN: usize = DATA + MAX_RECORD;
+
+    pub const READ: u8 = 1;
+    pub const WRITE: u8 = 2;
+    pub const DELETE: u8 = 3;
+    pub const LIST: u8 = 4;
+    pub const ROOM: u8 = 5;
+
+    pub const OK: u32 = 0;
+    pub const NO_IDENTITY: u32 = 1;
+    pub const NO_PERMISSION: u32 = 2;
+    pub const BAD_INPUT: u32 = 3;
+    pub const NOT_READY: u32 = 4;
+    pub const NOT_FOUND: u32 = 5;
+    pub const FULL: u32 = 6;
+    pub const WRITE_FAILED: u32 = 7;
+
+    pub fn request(page: &mut [u8], op: u8, id: u16, data: &[u8]) {
+        page[..LEN].fill(0);
+        page[0..4].copy_from_slice(&super::KEY_NO_ANSWER.to_le_bytes());
+        page[4] = op;
+        page[6..8].copy_from_slice(&id.to_le_bytes());
+        let n = data.len().min(MAX_RECORD);
+        page[8..10].copy_from_slice(&(n as u16).to_le_bytes());
+        page[DATA..DATA + n].copy_from_slice(&data[..n]);
+    }
+
+    pub fn result(page: &[u8]) -> (u32, &[u8]) {
+        let n = (u16::from_le_bytes([page[8], page[9]]) as usize).min(MAX_RECORD);
+        (super::u32_at(page, 0), &page[DATA..DATA + n])
+    }
+}
+
 /// FIDO HID page (`OP_FIDO_RECV`, `OP_FIDO_SEND`, `OP_PRESENCE_WAIT`): code u32, arg u32,
 /// report[64]. `arg` is a timeout in ms (`OP_FIDO_RECV`: 0 answers at once, `u32::MAX` waits
 /// for ever; `OP_PRESENCE_WAIT`: at most 30 s).
@@ -218,6 +260,21 @@ mod tests {
 
         random_op::request(&mut p);
         assert_eq!(random_op::result(&p), (KEY_NO_ANSWER, [0; 32]));
+    }
+
+    #[test]
+    fn data_layout() {
+        let mut p = [0xaau8; PAGE];
+        data::request(&mut p, data::WRITE, 0x0102, b"rec");
+        assert_eq!(&p[0..4], &[0xff; 4]);
+        assert_eq!(p[4], 2);
+        assert_eq!(&p[6..8], &[2, 1]);
+        assert_eq!(&p[8..10], &[3, 0]);
+        assert_eq!(&p[16..19], b"rec");
+        assert_eq!(p[data::LEN], 0xaa);
+        assert_eq!(data::result(&p), (KEY_NO_ANSWER, &b"rec"[..]));
+        // the device's slots hold 432 bytes (keystore-api tiffin_data)
+        assert_eq!(data::MAX_RECORD, 512 - 80);
     }
 
     #[test]
