@@ -4,14 +4,17 @@
 //!
 //! | File | What |
 //! | --- | --- |
-//! | `tiffin-package.json` | [`Meta`]: name, app id, version, description, host tool |
-//! | `manifest.bin` | the 240-byte developer-signed manifest (app id, version, permissions, code hash) |
+//! | `tiffin-package.json` | [`Meta`]: name, app id, version, description, RAM |
+//! | `manifest.bin` | the 240-byte developer-signed manifest (app id, version, permissions, RAM, code hash) |
 //! | `app.img` | the runtime image the device loads (`"TFNI"`, entry, sections, data) |
-//! | `app.elf` | the ELF, for a firmware bundle |
-//! | `package.sig` | the developer's ed25519 signature over all four ([`package_message`]) |
+//! | `app.elf` | the ELF |
+//! | `host.json` | the computer side ([`cli::validate_host`]): the app's name for people, its commands and screen |
+//! | `host.sig` | the developer's signature over `host.json` for this app and version ([`host_message`]) |
+//! | `package.sig` | the developer's ed25519 signature over all six ([`package_message`]) |
 //!
-//! The device trusts only the manifest. The package signature makes the rest (description,
-//! host tool, the ELF) the developer's word too, so a host tool can show them.
+//! The device trusts only the manifest. The package signature makes the rest the developer's
+//! word too. The device keeps `host.sig` and `host.json` with an installed app, so any computer
+//! can set itself up from the device and check them against the manifest's developer key.
 
 pub mod cli;
 pub mod elf;
@@ -27,10 +30,13 @@ pub use tiffin_manifest::{perm, Manifest, RAM_PAGE};
 /// Magic of a runtime image.
 pub const IMAGE_MAGIC: &[u8; 4] = b"TFNI";
 /// `tiffin-package.json` format written by this crate.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 /// Largest runtime image the device's app manager accepts.
 pub const MAX_IMAGE: usize = 256 * 1024;
-const PACKAGE_DOMAIN: &[u8] = b"tiffin.package.v2\0";
+const PACKAGE_DOMAIN: &[u8] = b"tiffin.package.v3\0";
+const HOST_DOMAIN: &[u8] = b"tiffin.host.v1\0";
+/// Largest host part the device keeps with an app (`host.sig` and `host.json`).
+pub const MAX_HOST_PART: usize = 8192;
 /// Permissions only a firmware bundle grants; `cargo tiffin build` refuses them.
 pub const SYSTEM_PERMS: u32 = 0xff00;
 
@@ -174,17 +180,6 @@ pub fn perm_help(name: &str) -> &'static str {
     }
 }
 
-/// A host program that goes with the app.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-pub struct HostTool {
-    pub name: String,
-    /// How to get it, shown to the user (never run by tools).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub install: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub url: String,
-}
-
 /// `tiffin-package.json`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Meta {
@@ -206,17 +201,8 @@ pub struct Meta {
     pub repository: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub license: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub host_tool: Option<HostTool>,
     /// The most RAM the app holds on the device, in bytes (`[package.metadata.tiffin] ram`).
     pub ram: usize,
-    /// The app's commands for the computer (`[package.metadata.tiffin.cli]`, [`cli`]): the
-    /// tiffin CLI runs them as `tiffin NAME COMMAND`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cli: Option<serde_json::Value>,
-    /// A standard host integration the tiffin CLI sets up ([`cli::ADAPTERS`]).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub adapter: String,
     /// The tool that built it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub built_with: String,
@@ -227,11 +213,20 @@ pub fn valid_name(n: &str) -> bool {
 }
 
 /// The message `package.sig` signs.
-pub fn package_message(meta_json: &[u8], manifest: &[u8], image: &[u8], elf: &[u8]) -> Vec<u8> {
+pub fn package_message(meta_json: &[u8], manifest: &[u8], image: &[u8], elf: &[u8], host_json: &[u8], host_sig: &[u8]) -> Vec<u8> {
     let mut m = PACKAGE_DOMAIN.to_vec();
-    for part in [meta_json, manifest, image, elf] {
+    for part in [meta_json, manifest, image, elf, host_json, host_sig] {
         m.extend_from_slice(&Sha512::digest(part));
     }
+    m
+}
+
+/// The message `host.sig` signs: the host part belongs to this app (identity) and version.
+pub fn host_message(identity: &[u8; 32], app_version: u32, host_json: &[u8]) -> Vec<u8> {
+    let mut m = HOST_DOMAIN.to_vec();
+    m.extend_from_slice(identity);
+    m.extend_from_slice(&app_version.to_le_bytes());
+    m.extend_from_slice(&Sha512::digest(host_json));
     m
 }
 
@@ -269,20 +264,22 @@ pub struct Package {
     pub manifest_bytes: Vec<u8>,
     pub image: Vec<u8>,
     pub elf: Vec<u8>,
-    pub signature: Option<[u8; 64]>,
+    pub host: serde_json::Value,
+    pub host_json: Vec<u8>,
+    pub host_sig: [u8; 64],
+    pub signature: [u8; 64],
 }
 
 impl Package {
-    /// Builds and signs a package from an app ELF.
-    pub fn build(key: &SigningKey, mut meta: Meta, permissions: u32, elf: Vec<u8>) -> Result<Self, String> {
+    /// Builds and signs a package from an app ELF and its computer side (`host`, `host.json`).
+    pub fn build(key: &SigningKey, mut meta: Meta, permissions: u32, elf: Vec<u8>, host: serde_json::Value) -> Result<Self, String> {
         if !valid_name(&meta.name) {
             return Err(format!("program name {:?}: want [A-Za-z0-9_-]", meta.name));
         }
-        if let Some(c) = &meta.cli {
-            cli::validate(c).map_err(|e| format!("[package.metadata.tiffin.cli] {e}"))?;
-        }
-        if !meta.adapter.is_empty() && !cli::ADAPTERS.contains(&meta.adapter.as_str()) {
-            return Err(format!("adapter {:?}: one of {}", meta.adapter, cli::ADAPTERS.join(", ")));
+        cli::validate_host(&host).map_err(|e| format!("[package.metadata.tiffin] {e}"))?;
+        let host_json = serde_json::to_vec(&host).map_err(|e| e.to_string())?;
+        if host_json.len() + 64 > MAX_HOST_PART {
+            return Err(format!("the computer side (title, commands, screen) is {} bytes; at most {}", host_json.len(), MAX_HOST_PART - 64));
         }
         if permissions & SYSTEM_PERMS != 0 {
             return Err("system permissions (host-console, reset, keystore-admin) are only granted to the firmware's own apps".into());
@@ -302,9 +299,16 @@ impl Package {
         meta.format = FORMAT;
         let meta_json = serde_json::to_vec_pretty(&meta).map_err(|e| e.to_string())?;
         let manifest_bytes = manifest.to_bytes().to_vec();
-        let sig = key.sign(&package_message(&meta_json, &manifest_bytes, &image, &elf)).to_bytes();
-        Ok(Package { meta, meta_json, manifest, manifest_bytes, image, elf, signature: Some(sig) })
+        let host_sig = key.sign(&host_message(&manifest.identity::<Sha512>(), manifest.app_version, &host_json)).to_bytes();
+        let sig = key.sign(&package_message(&meta_json, &manifest_bytes, &image, &elf, &host_json, &host_sig)).to_bytes();
+        Ok(Package { meta, meta_json, manifest, manifest_bytes, image, elf, host, host_json, host_sig, signature: sig })
     }
+
+    /// What the device keeps with the installed app: `host.sig` then `host.json`.
+    pub fn host_part(&self) -> Vec<u8> { [&self.host_sig[..], &self.host_json].concat() }
+
+    /// The app's name for people (`host.json` `title`).
+    pub fn title(&self) -> &str { self.host["title"].as_str().unwrap_or("?") }
 
     /// The zip. Fixed timestamps and order, so the same inputs give the same bytes.
     pub fn to_zip(&self) -> Result<Vec<u8>, String> {
@@ -315,15 +319,15 @@ impl Package {
                 .compression_method(zip::CompressionMethod::Deflated)
                 .last_modified_time(zip::DateTime::default())
                 .unix_permissions(0o644);
-            let mut files: Vec<(&str, &[u8])> = vec![
+            let files: [(&str, &[u8]); 7] = [
                 ("tiffin-package.json", &self.meta_json),
                 ("manifest.bin", &self.manifest_bytes),
                 ("app.img", &self.image),
                 ("app.elf", &self.elf),
+                ("host.json", &self.host_json),
+                ("host.sig", &self.host_sig),
+                ("package.sig", &self.signature),
             ];
-            if let Some(sig) = &self.signature {
-                files.push(("package.sig", sig));
-            }
             for (name, data) in files {
                 z.start_file(name, opts).map_err(|e| e.to_string())?;
                 z.write_all(data).map_err(|e| e.to_string())?;
@@ -351,27 +355,23 @@ impl Package {
         let meta_json = need(read("tiffin-package.json")?, "tiffin-package.json")?;
         let manifest_bytes = need(read("manifest.bin")?, "manifest.bin")?;
         let elf = need(read("app.elf")?, "app.elf")?;
-        let image = match read("app.img")? {
-            Some(i) => i,
-            None => runtime_image(&elf)?,
-        };
-        let signature = match read("package.sig")? {
-            Some(s) => Some(s.try_into().map_err(|_| "package.sig is not 64 bytes".to_string())?),
-            None => None,
-        };
+        let image = need(read("app.img")?, "app.img")?;
+        let host_json = need(read("host.json")?, "host.json")?;
+        let sig64 = |v: Vec<u8>, n: &str| -> Result<[u8; 64], String> { v.try_into().map_err(|_| format!("{n} is not 64 bytes")) };
+        let host_sig = sig64(need(read("host.sig")?, "host.sig")?, "host.sig")?;
+        let signature = sig64(need(read("package.sig")?, "package.sig")?, "package.sig")?;
         let meta: Meta = serde_json::from_slice(&meta_json).map_err(|e| format!("tiffin-package.json: {e}"))?;
+        let host = serde_json::from_slice(&host_json).map_err(|e| format!("host.json: {e}"))?;
         let manifest = Manifest::parse(&manifest_bytes).map_err(|e| format!("manifest.bin: {e:?}"))?;
-        Ok(Package { meta, meta_json, manifest, manifest_bytes, image, elf, signature })
+        Ok(Package { meta, meta_json, manifest, manifest_bytes, image, elf, host, host_json, host_sig, signature })
     }
 
     pub fn app_id(&self) -> &str { core::str::from_utf8(self.manifest.app_id()).unwrap_or("?") }
 
     pub fn identity(&self) -> [u8; 32] { self.manifest.identity::<Sha512>() }
 
-    /// Every check a host can do. `Ok` lists warnings (e.g. an old package without a package
-    /// signature); `Err` means don't install it.
+    /// Every check a host can do. `Ok` lists warnings; `Err` means don't install it.
     pub fn check(&self) -> Result<Vec<String>, String> {
-        let mut warn = Vec::new();
         if !manifest_signature_ok(&self.manifest) {
             return Err("the developer signature on the manifest is invalid".into());
         }
@@ -381,11 +381,13 @@ impl Package {
         if runtime_image(&self.elf)? != self.image {
             return Err("app.elf and app.img are different programs".into());
         }
-        let sig = self.signature.as_ref().ok_or("no package signature")?;
         let key = VerifyingKey::from_bytes(&self.manifest.dev_pubkey).map_err(|e| e.to_string())?;
-        let msg = package_message(&self.meta_json, &self.manifest_bytes, &self.image, &self.elf);
-        key.verify_strict(&msg, &Signature::from_bytes(sig))
+        let msg = package_message(&self.meta_json, &self.manifest_bytes, &self.image, &self.elf, &self.host_json, &self.host_sig);
+        key.verify_strict(&msg, &Signature::from_bytes(&self.signature))
             .map_err(|_| "the package signature is invalid (contents changed after signing)".to_string())?;
+        let hmsg = host_message(&self.identity(), self.manifest.app_version, &self.host_json);
+        key.verify_strict(&hmsg, &Signature::from_bytes(&self.host_sig))
+            .map_err(|_| "host.sig is not the developer's signature over host.json".to_string())?;
         if self.meta.format != FORMAT
             || self.meta.app_id != self.app_id()
             || self.meta.app_version != self.manifest.app_version
@@ -396,19 +398,17 @@ impl Package {
         if !valid_name(&self.meta.name) {
             return Err(format!("bad program name {:?}", self.meta.name));
         }
-        if let Some(c) = &self.meta.cli {
-            cli::validate(c).map_err(|e| format!("its commands for the computer are malformed ({e})"))?;
-        }
-        if !self.meta.adapter.is_empty() && !cli::ADAPTERS.contains(&self.meta.adapter.as_str()) {
-            warn.push(format!("works through {:?}, which this tool doesn't know", self.meta.adapter));
+        cli::validate_host(&self.host).map_err(|e| format!("its computer side (host.json) is malformed ({e})"))?;
+        if self.host_json.len() + 64 > MAX_HOST_PART {
+            return Err("host.json is too large".into());
         }
         if self.manifest.permissions & SYSTEM_PERMS != 0 {
-            warn.push("asks for SYSTEM permissions: only a firmware bundle can grant them".into());
+            return Err("asks for system permissions, which only the firmware's own apps have".into());
         }
         if self.manifest.ram_bytes() < min_ram(&self.image)? {
             return Err("declares less RAM than its own code and data".into());
         }
-        Ok(warn)
+        Ok(Vec::new())
     }
 }
 

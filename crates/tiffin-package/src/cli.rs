@@ -1,6 +1,7 @@
-//! Declared commands: the computer side of an app (`[package.metadata.tiffin.cli]`,
-//! `docs/app-commands.md` in the Tiffin repository). `cargo tiffin build` checks them here; the
-//! tiffin CLI checks them again before it runs them (`tools/tiffin_cli/appcli.py`, the reference).
+//! The computer side of an app (`host.json` in a package, `docs/app-commands.md` in the Tiffin
+//! repository): its name for people, the commands it answers and the screen the tiffin TUI draws
+//! from them. `cargo tiffin build` checks them here; the tiffin CLI checks them again before it
+//! uses them (`tools/tiffin_cli/appcli.py`, the reference).
 
 use std::collections::BTreeSet;
 
@@ -33,11 +34,13 @@ fn field_ok(s: &str) -> bool {
         && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_')
 }
 
-fn text(v: Option<&Value>, what: &str) -> Result<(), String> {
+fn text(v: Option<&Value>, what: &str) -> Result<(), String> { short(v, what, MAX_TEXT) }
+
+fn short(v: Option<&Value>, what: &str, max: usize) -> Result<(), String> {
     match v {
         None => Ok(()),
-        Some(Value::String(s)) if s.chars().count() <= MAX_TEXT && !s.chars().any(|c| (c as u32) < 32) => Ok(()),
-        _ => Err(format!("{what}: want a line of text (up to {MAX_TEXT} characters)")),
+        Some(Value::String(s)) if s.chars().count() <= max && !s.chars().any(|c| (c as u32) < 32) => Ok(()),
+        _ => Err(format!("{what}: want a line of text (up to {max} characters)")),
     }
 }
 
@@ -103,6 +106,7 @@ pub fn validate(cli: &Value) -> Result<(), String> {
             return Err(format!("{what}: named twice (or \"help\")"));
         }
         text(c.get("help"), &format!("{what}.help"))?;
+        short(c.get("label"), &format!("{what}.label"), 24)?;
         if c.get("touch").is_some_and(|t| !t.is_boolean()) {
             return Err(format!("{what}.touch: want true or false"));
         }
@@ -122,6 +126,8 @@ pub fn validate(cli: &Value) -> Result<(), String> {
             let ty = a.get("type").and_then(Value::as_str).filter(|t| ARG_TYPES.contains(t));
             let ty = ty.ok_or_else(|| format!("{aw}: type is one of {}", ARG_TYPES.join(", ")))?;
             text(a.get("help"), &format!("{aw}.help"))?;
+            short(a.get("label"), &format!("{aw}.label"), 32)?;
+            short(a.get("placeholder"), &format!("{aw}.placeholder"), 60)?;
             for k in ["min", "max"] {
                 if a.get(k).is_some_and(|v| v.as_u64().is_none()) {
                     return Err(format!("{aw}.{k}: want a number"));
@@ -215,6 +221,107 @@ pub fn validate(cli: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// The command `name` of a checked `cli`.
+fn command<'a>(cli: &'a Value, name: &str) -> Option<&'a Value> {
+    cli["commands"].as_array()?.iter().find(|c| c["name"] == name)
+}
+
+/// The field names of a command's reply records, if it replies with `each`.
+fn each_fields(c: &Value) -> Option<BTreeSet<String>> {
+    let items = c.get("reply")?.get("each")?.as_array()?;
+    Some(items.iter().filter_map(|i| i.as_object()?.iter().find(|(k, _)| *k != "names")?.1.as_str().map(String::from)).collect())
+}
+
+/// Arguments a command needs (no default, not optional many).
+fn required_args(c: &Value) -> Vec<String> {
+    c.get("args").and_then(Value::as_array).into_iter().flatten()
+        .filter(|a| a.get("default").is_none() && !a.get("many").and_then(Value::as_bool).unwrap_or(false))
+        .filter_map(|a| a["name"].as_str().map(String::from))
+        .collect()
+}
+
+/// Checks an app screen against its commands: a list of rows (`list`, a command replying with
+/// `each`, keyed by `key`), its `columns`, an optional `refresh` command whose records are
+/// merged into the rows by key (its fields can be columns; a `countdown` column counts down
+/// seconds and clears the refresh's fields at 0), an optional `add` command (its form adds a row),
+/// and `actions` on a row (a command whose `arg` is filled from the row's key).
+pub fn validate_screen(screen: &Value, cli: &Value) -> Result<(), String> {
+    let o = screen.as_object().ok_or("screen: want a table")?;
+    let cmd = |k: &str| -> Result<&Value, String> {
+        let name = o.get(k).and_then(|v| if v.is_object() { v.get("command") } else { Some(v) }).and_then(Value::as_str);
+        let name = name.ok_or_else(|| format!("screen.{k}: want a command name"))?;
+        command(cli, name).ok_or_else(|| format!("screen.{k}: no command {name:?}"))
+    };
+    let list = cmd("list")?;
+    let mut fields = each_fields(list).ok_or("screen.list: its command must reply with each = [...]")?;
+    if !required_args(list).is_empty() {
+        return Err("screen.list: its command can't need arguments".into());
+    }
+    let key = o.get("key").and_then(Value::as_str).filter(|k| fields.contains(*k));
+    let key = key.ok_or("screen.key: want a field of the list's records")?;
+    if o.contains_key("refresh") {
+        let r = cmd("refresh")?;
+        let rf = each_fields(r).ok_or("screen.refresh: its command must reply with each = [...]")?;
+        if !rf.contains(key) || !required_args(r).is_empty() {
+            return Err("screen.refresh: its records need the key field, and it can't need arguments".into());
+        }
+        short(o["refresh"].get("label"), "screen.refresh.label", 24)?;
+        fields.extend(rf);
+    }
+    let cols = o.get("columns").and_then(Value::as_array).filter(|c| (1..=8).contains(&c.len()));
+    for c in cols.ok_or("screen.columns: want 1-8 columns")? {
+        let f = c.get("field").and_then(Value::as_str).filter(|f| fields.contains(*f));
+        f.ok_or_else(|| format!("screen.columns: {} is not a field of the rows", c["field"]))?;
+        short(c.get("label"), "screen.columns.label", 24)?;
+        if c.get("countdown").is_some_and(|v| !v.is_boolean()) {
+            return Err("screen.columns.countdown: want true or false".into());
+        }
+    }
+    if o.contains_key("add") {
+        cmd("add")?;
+    }
+    for a in o.get("actions").and_then(Value::as_array).into_iter().flatten() {
+        let name = a.get("command").and_then(Value::as_str).ok_or("screen.actions: each needs a command")?;
+        let c = command(cli, name).ok_or_else(|| format!("screen.actions: no command {name:?}"))?;
+        let arg = a.get("arg").and_then(Value::as_str).ok_or("screen.actions: each needs the arg the key fills")?;
+        if required_args(c).iter().any(|r| r != arg) || !c["args"].as_array().is_some_and(|x| x.iter().any(|y| y["name"] == arg)) {
+            return Err(format!("screen.actions: {name} must take {arg} and need nothing else"));
+        }
+        short(a.get("label"), "screen.actions.label", 24)?;
+        template(a.get("confirm"), &fields, "screen.actions.confirm")?;
+    }
+    text(o.get("empty"), "screen.empty")
+}
+
+/// Checks `host.json`: the app's name for people, what it does, and its computer side.
+pub fn validate_host(host: &Value) -> Result<(), String> {
+    let o = host.as_object().ok_or("host: want a table")?;
+    let title = o.get("title").and_then(Value::as_str).filter(|t| !t.trim().is_empty());
+    title.ok_or("title: the app's name for people, such as \"Authenticator\"")?;
+    short(o.get("title"), "title", 32)?;
+    short(o.get("about"), "about", 160)?;
+    if let Some(a) = o.get("adapter") {
+        if !a.as_str().is_some_and(|a| ADAPTERS.contains(&a)) {
+            return Err(format!("adapter: one of {}", ADAPTERS.join(", ")));
+        }
+    }
+    if let Some(h) = o.get("host_tool") {
+        if !h.get("name").and_then(Value::as_str).is_some_and(|n| !n.is_empty()) {
+            return Err("host_tool: want a table with a name".into());
+        }
+        for k in ["name", "install", "url"] {
+            text(h.get(k), &format!("host_tool.{k}"))?;
+        }
+    }
+    if let Some(cli) = o.get("cli") {
+        validate(cli)?;
+    }
+    if let Some(screen) = o.get("screen") {
+        validate_screen(screen, o.get("cli").ok_or("screen: needs cli commands")?)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -234,6 +341,29 @@ mod tests {
 
     #[test]
     fn a_good_one() { validate(&notes()).unwrap(); }
+
+    #[test]
+    fn screens() {
+        let cli = notes();
+        let good = json!({"list": "list", "key": "name", "columns": [{"field": "name", "label": "Note"}, {"field": "code"}],
+                          "refresh": {"command": "code", "label": "Show codes"}, "add": "add",
+                          "actions": [{"command": "add", "arg": "name", "label": "Copy", "confirm": "Copy {name}?"}]});
+        // `add` needs `text` too, so it can't be a row action filled by the key alone
+        assert!(validate_screen(&good, &cli).unwrap_err().contains("need nothing else"));
+        let mut ok = good.clone();
+        ok["actions"] = json!([]);
+        validate_screen(&ok, &cli).unwrap();
+        let mut bad = ok.clone();
+        bad["key"] = json!("nope");
+        assert!(validate_screen(&bad, &cli).is_err());
+        let mut bad = ok.clone();
+        bad["columns"] = json!([{"field": "other"}]);
+        assert!(validate_screen(&bad, &cli).is_err());
+        let host = json!({"title": "Notes", "about": "notes on the device", "cli": cli, "screen": ok});
+        validate_host(&host).unwrap();
+        assert!(validate_host(&json!({"title": ""})).is_err());
+        assert!(validate_host(&json!({"title": "X", "adapter": "ssh"})).is_err());
+    }
 
     #[test]
     fn mistakes() {
