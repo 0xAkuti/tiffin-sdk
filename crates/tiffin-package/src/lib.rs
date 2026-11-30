@@ -208,9 +208,7 @@ pub struct Meta {
     pub license: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_tool: Option<HostTool>,
-    /// The most RAM the app holds on the device, in bytes (`[package.metadata.tiffin] ram`);
-    /// 0: not declared (manifest format 1).
-    #[serde(default, skip_serializing_if = "is_zero")]
+    /// The most RAM the app holds on the device, in bytes (`[package.metadata.tiffin] ram`).
     pub ram: usize,
     /// The app's commands for the computer (`[package.metadata.tiffin.cli]`, [`cli`]): the
     /// tiffin CLI runs them as `tiffin NAME COMMAND`.
@@ -223,8 +221,6 @@ pub struct Meta {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub built_with: String,
 }
-
-fn is_zero(n: &usize) -> bool { *n == 0 }
 
 pub fn valid_name(n: &str) -> bool {
     !n.is_empty() && n.len() <= 64 && n.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
@@ -246,13 +242,8 @@ pub fn manifest_signature_ok(m: &Manifest) -> bool {
     key.verify_strict(&msg[..n], &Signature::from_bytes(&m.signature)).is_ok()
 }
 
-/// Signs a manifest for this code with `key`.
-pub fn sign_manifest(key: &SigningKey, app_id: &str, app_version: u32, permissions: u32, code_hash: [u8; 64]) -> Result<Manifest, String> {
-    sign_manifest_ram(key, app_id, app_version, permissions, 0, code_hash)
-}
-
-/// As [`sign_manifest`], declaring the app's RAM (`ram` bytes; 0: not declared, format 1).
-pub fn sign_manifest_ram(
+/// Signs a manifest for this code with `key`; `ram`: the most RAM the app holds, in bytes.
+pub fn sign_manifest(
     key: &SigningKey,
     app_id: &str,
     app_version: u32,
@@ -263,11 +254,8 @@ pub fn sign_manifest_ram(
     if !tiffin_manifest::valid_app_id(app_id.as_bytes()) {
         return Err(format!("app id {app_id:?}: want 1-64 characters of a-z 0-9 . - (e.g. com.example.hello)"));
     }
-    let mut m = Manifest::new(app_id.as_bytes(), app_version, permissions, key.verifying_key().to_bytes(), code_hash)
+    let mut m = Manifest::new(app_id.as_bytes(), app_version, permissions, ram, key.verifying_key().to_bytes(), code_hash)
         .map_err(|e| format!("manifest: {e:?}"))?;
-    if ram != 0 {
-        m = m.with_ram(ram).map_err(|e| format!("manifest: ram {e:?}"))?;
-    }
     let (msg, n) = m.signed_message();
     m.signature = key.sign(&msg[..n]).to_bytes();
     Ok(m)
@@ -303,15 +291,14 @@ impl Package {
         if image.len() > MAX_IMAGE {
             return Err(format!("the runtime image is {} bytes; the device takes up to {MAX_IMAGE}", image.len()));
         }
-        if meta.ram != 0 && meta.ram < min_ram(&image)? {
+        if meta.ram < min_ram(&image)? {
             return Err(format!(
                 "ram = {} KiB is less than the app's code and data need ({} KiB)",
                 meta.ram / 1024,
                 min_ram(&image)? / 1024
             ));
         }
-        let manifest =
-            sign_manifest_ram(key, &meta.app_id, meta.app_version, permissions, meta.ram, image_code_hash(&image)?)?;
+        let manifest = sign_manifest(key, &meta.app_id, meta.app_version, permissions, meta.ram, image_code_hash(&image)?)?;
         meta.format = FORMAT;
         let meta_json = serde_json::to_vec_pretty(&meta).map_err(|e| e.to_string())?;
         let manifest_bytes = manifest.to_bytes().to_vec();
@@ -394,21 +381,17 @@ impl Package {
         if runtime_image(&self.elf)? != self.image {
             return Err("app.elf and app.img are different programs".into());
         }
-        match (&self.signature, self.meta.format) {
-            (Some(sig), _) => {
-                let key = VerifyingKey::from_bytes(&self.manifest.dev_pubkey).map_err(|e| e.to_string())?;
-                let msg = package_message(&self.meta_json, &self.manifest_bytes, &self.image, &self.elf);
-                key.verify_strict(&msg, &Signature::from_bytes(sig))
-                    .map_err(|_| "the package signature is invalid (contents changed after signing)".to_string())?;
-                if self.meta.app_id != self.app_id()
-                    || self.meta.app_version != self.manifest.app_version
-                    || self.meta.ram != self.manifest.ram_bytes().unwrap_or(0)
-                {
-                    return Err("tiffin-package.json does not match the manifest".into());
-                }
-            }
-            (None, 1) => warn.push("format 1 package: only the manifest is signed (description and host tool are not)".into()),
-            (None, _) => return Err("no package signature".into()),
+        let sig = self.signature.as_ref().ok_or("no package signature")?;
+        let key = VerifyingKey::from_bytes(&self.manifest.dev_pubkey).map_err(|e| e.to_string())?;
+        let msg = package_message(&self.meta_json, &self.manifest_bytes, &self.image, &self.elf);
+        key.verify_strict(&msg, &Signature::from_bytes(sig))
+            .map_err(|_| "the package signature is invalid (contents changed after signing)".to_string())?;
+        if self.meta.format != FORMAT
+            || self.meta.app_id != self.app_id()
+            || self.meta.app_version != self.manifest.app_version
+            || self.meta.ram != self.manifest.ram_bytes()
+        {
+            return Err("tiffin-package.json does not match the manifest".into());
         }
         if !valid_name(&self.meta.name) {
             return Err(format!("bad program name {:?}", self.meta.name));
@@ -422,10 +405,8 @@ impl Package {
         if self.manifest.permissions & SYSTEM_PERMS != 0 {
             warn.push("asks for SYSTEM permissions: only a firmware bundle can grant them".into());
         }
-        match self.manifest.ram_bytes() {
-            None => warn.push("declares no RAM: the device can't promise it room, or keep it from taking others' (ram in [package.metadata.tiffin])".into()),
-            Some(r) if r < min_ram(&self.image)? => return Err("declares less RAM than its own code and data".into()),
-            Some(_) => {}
+        if self.manifest.ram_bytes() < min_ram(&self.image)? {
+            return Err("declares less RAM than its own code and data".into());
         }
         Ok(warn)
     }
@@ -477,9 +458,9 @@ mod tests {
         assert!(parse_ram("0K").is_err());
         assert!(parse_ram("lots").is_err());
         let key = SigningKey::from_bytes(&[7; 32]);
-        let m = sign_manifest_ram(&key, "com.example.hello", 1000, 3, 320 * 1024, [1; 64]).unwrap();
+        let m = sign_manifest(&key, "com.example.hello", 1000, 3, 320 * 1024, [1; 64]).unwrap();
         assert!(manifest_signature_ok(&m));
-        assert_eq!(m.ram_bytes(), Some(320 * 1024));
+        assert_eq!(m.ram_bytes(), 320 * 1024);
         let mut img = IMAGE_MAGIC.to_vec();
         for w in [0x2000_0000u32, 2, 0x2000_0000, 0x1800, 0x2001_0000, 0x0100_0010] {
             img.extend_from_slice(&w.to_le_bytes());
@@ -492,10 +473,11 @@ mod tests {
     #[test]
     fn manifest_sign_verify() {
         let key = SigningKey::from_bytes(&[7; 32]);
-        let mut m = sign_manifest(&key, "com.example.hello", 1000, 3, [1; 64]).unwrap();
+        let mut m = sign_manifest(&key, "com.example.hello", 1000, 3, 4096, [1; 64]).unwrap();
         assert!(manifest_signature_ok(&m));
         m.permissions |= perm::USER_PRESENCE;
         assert!(!manifest_signature_ok(&m));
-        assert!(sign_manifest(&key, "Com.Example", 1, 0, [0; 64]).is_err());
+        assert!(sign_manifest(&key, "Com.Example", 1, 0, 4096, [0; 64]).is_err());
+        assert!(sign_manifest(&key, "com.example", 1, 0, 0, [0; 64]).is_err());
     }
 }
