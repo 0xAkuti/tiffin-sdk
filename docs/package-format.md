@@ -29,9 +29,13 @@ package.sig signs  "tiffin.package.v2\0" || SHA-512(tiffin-package.json) || SHA-
   "repository": "https://github.com/you/notes",
   "license": "Apache-2.0",
   "host_tool": {"name": "notes-cli", "install": "pipx install notes-cli", "url": "https://example.com/notes"},
+  "ram": 262144,
   "built_with": "cargo-tiffin 0.1.0"
 }
 ```
+
+`ram` (bytes, optional) must equal the RAM the manifest declares (manifest format 2); without
+it the manifest is format 1 and declares none.
 
 `name` is the program name (`[A-Za-z0-9_-]`); `app_version` must equal the manifest's. With
 `version = MAJOR.MINOR.PATCH`, `app_version = MAJOR × 1 000 000 + MINOR × 1000 + PATCH` unless

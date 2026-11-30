@@ -63,6 +63,7 @@ tiffin-app = { git = "https://github.com/0xAkuti/tiffin-sdk" }
 [package.metadata.tiffin]
 id = "com.example.notes"              # unique; reverse-DNS of a name you control
 permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido, storage
+ram = "256K"                          # the most RAM the app holds: code, data, stack, heap
 # app-version = 7                     # default: MAJOR*1000000 + MINOR*1000 + PATCH
 
 [package.metadata.tiffin.host-tool]      # optional: what users need on the computer
@@ -80,6 +81,15 @@ url = "https://example.com/notes"
 | `storage` | keep small records on the device, sealed for the app |
 
 Ask only for what the app needs: people see the list before they install.
+
+`ram` is how much RAM the app may hold on the device. The device starts the app only if that much
+is free, and holds the app to it: an app that needs more ends with "ran out of RAM" (`tiffin
+list`), and a kept app is started again. To choose it, run the app through its heaviest work and
+read the number in brackets in `tiffin list` (the most it held), then add a margin. An app
+without `ram` still runs, but the device can't promise it room, and `tiffin info` warns about
+it. Apps give unused heap back to the device on their own (`tiffin_app::HEAP`, feature `heap`,
+on by default); `tiffin_app::HEAP.trim(0)` does it right away, after a big piece of work. Tiffin
+`docs/ram.md` has the details.
 
 ## The API
 
@@ -192,7 +202,8 @@ cargo tiffin verify ~/Downloads/notes-0.2.0.tfn
 
 ## Limits
 
-- Runtime image up to 256 KB; three apps kept on a device at once (plus any number until reboot).
+- Runtime image up to 256 KB; three apps kept on a device at once (plus any number until
+  reboot), as far as their `ram` fits: a Dabao has about 850 KiB for all apps together.
 - 2048-byte frames; 256-byte sealed secrets.
 - Storage on the device: records of up to 432 bytes, sealed for the app (no other app, and
   nothing reading the chip's memory without the device's key, can read or change them). The
