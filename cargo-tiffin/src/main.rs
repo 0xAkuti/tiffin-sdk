@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use tiffin_package::{hex, HostTool, Meta, Package};
+use tiffin_package::{hex, Meta, Package};
 use ed25519_dalek::SigningKey;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -292,6 +292,8 @@ struct AppPkg {
     bin: String,
     meta: Meta,
     permissions: u32,
+    /// `host.json`: the app's name for people, its commands and screen.
+    host: Value,
 }
 
 struct Workspace {
@@ -329,7 +331,6 @@ fn workspace() -> Res<Workspace> {
             _ => return Err(err("permissions: want a list of names".into())),
         };
         let permissions = tiffin_package::parse_perms(&perms).map_err(err)?;
-        let host_tool = b.get("host-tool").map(|h| HostTool { name: s(h, "name"), install: s(h, "install"), url: s(h, "url") });
         let ram = match b.get("ram") {
             Some(Value::String(r)) => tiffin_package::parse_ram(r).map_err(err)?,
             _ => return Err(err("needs ram = \"256K\": the most RAM the app holds on the device (tiffin list shows it)".into())),
@@ -344,16 +345,26 @@ fn workspace() -> Res<Workspace> {
             homepage: s(&p, "homepage"),
             repository: s(&p, "repository"),
             license: s(&p, "license"),
-            host_tool,
             ram,
-            cli: b.get("cli").cloned(),
-            adapter: s(b, "adapter"),
             built_with: format!("cargo-tiffin {}", env!("CARGO_PKG_VERSION")),
         };
         if meta.app_id.is_empty() {
             return Err(err("needs id = \"com.example.app\"".into()));
         }
-        apps.push(AppPkg { package, bin: bin.clone(), meta, permissions });
+        // the computer side (host.json): what people see, and how the computer uses the app
+        let title = b.get("title").and_then(Value::as_str).ok_or_else(|| err("needs title = \"…\": the app's name for people".into()))?;
+        let mut host = serde_json::json!({ "title": title });
+        let about = if b.get("about").is_some() { s(b, "about") } else { meta.description.clone() };
+        if !about.is_empty() {
+            host["about"] = about.into();
+        }
+        for (key, from) in [("adapter", "adapter"), ("host_tool", "host-tool"), ("cli", "cli"), ("screen", "screen")] {
+            if let Some(v) = b.get(from) {
+                host[key] = v.clone();
+            }
+        }
+        tiffin_package::cli::validate_host(&host).map_err(err)?;
+        apps.push(AppPkg { package, bin: bin.clone(), meta, permissions, host });
     }
     Ok(Workspace { root: PathBuf::from(s(&m, "workspace_root")), target_dir: PathBuf::from(s(&m, "target_directory")), apps })
 }
@@ -397,9 +408,9 @@ fn compile(ws: &Workspace, app: &AppPkg, locked: bool) -> Res<Vec<u8>> {
 
 fn describe(p: &Package) {
     let m = &p.manifest;
-    println!("  app         {} {} (app version {})", p.app_id(), p.meta.version, m.app_version);
-    if !p.meta.description.is_empty() {
-        println!("  about       {}", p.meta.description);
+    println!("  app         {} {} ({}, app version {})", p.title(), p.meta.version, p.app_id(), m.app_version);
+    if let Some(a) = p.host["about"].as_str() {
+        println!("  about       {a}");
     }
     println!("  developer   {}  (key {})", fingerprint(&m.dev_pubkey), hex(&m.dev_pubkey));
     println!("  identity    {}", hex(&p.identity()[..8]));
@@ -408,19 +419,21 @@ fn describe(p: &Package) {
     let names = tiffin_package::perm_names(m.permissions);
     println!("  permissions {}", if names.is_empty() { "none".to_string() } else { names.join(", ") });
     println!("  ram         at most {} KiB on the device", m.ram_bytes() / 1024);
-    if let Some(c) = &p.meta.cli {
+    if let Some(c) = p.host.get("cli") {
         let names: Vec<&str> = c["commands"].as_array().into_iter().flatten().filter_map(|c| c["name"].as_str()).collect();
         println!("  commands    tiffin {} {}", c["name"].as_str().unwrap_or("?"), names.join("|"));
     }
-    if !p.meta.adapter.is_empty() {
-        println!("  adapter     {}", p.meta.adapter);
+    if p.host.get("screen").is_some() {
+        println!("  screen      yes (tiffin tui)");
+    }
+    if let Some(a) = p.host["adapter"].as_str() {
+        println!("  adapter     {a}");
     }
     for n in names {
         println!("    {n}: {}", tiffin_package::perm_help(n));
     }
-    if let Some(h) = &p.meta.host_tool {
-        println!("  host tool   {}{}{}", h.name, if h.install.is_empty() { String::new() } else { format!(" ({})", h.install) },
-            if h.url.is_empty() { String::new() } else { format!(" {}", h.url) });
+    if let Some(h) = p.host.get("host_tool") {
+        println!("  host tool   {} {}", h["name"].as_str().unwrap_or("?"), h["install"].as_str().unwrap_or(""));
     }
 }
 
@@ -444,7 +457,8 @@ fn cmd_build(a: &[String]) -> Res<()> {
     std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     for app in apps {
         let elf = compile(&ws, app, a.has("--locked"))?;
-        let p = Package::build(&key, app.meta.clone(), app.permissions, elf).map_err(|e| format!("{}: {e}", app.package))?;
+        let p = Package::build(&key, app.meta.clone(), app.permissions, elf, app.host.clone())
+            .map_err(|e| format!("{}: {e}", app.package))?;
         p.check().map_err(|e| format!("{}: self-check failed: {e}", app.package))?;
         let out = out_dir.join(format!("{}-{}.tfn", app.bin, app.meta.version));
         std::fs::write(&out, p.to_zip()?).map_err(|e| format!("{}: {e}", out.display()))?;
@@ -493,8 +507,7 @@ fn cmd_info(a: &[String]) -> Res<()> {
     describe(&p);
     match p.check() {
         Ok(w) => {
-            let sigs = if p.signature.is_some() { "manifest and package signatures" } else { "manifest signature" };
-            println!("  checks      ok ({sigs}, code hash, image matches the ELF)");
+            println!("  checks      ok (manifest, host part and package signatures, code hash, image matches the ELF)");
             for w in w {
                 println!("  warning     {w}");
             }
@@ -513,6 +526,7 @@ fn cmd_index(a: &[String]) -> Res<()> {
         p.check().map_err(|e| format!("{path}: {e}"))?;
         let mut e = serde_json::json!({
             "name": p.meta.name.trim_start_matches("tiffin-"),
+            "title": p.title(),
             "app_id": p.app_id(),
             "developer": hex(&p.manifest.dev_pubkey),
             "description": p.meta.description,
