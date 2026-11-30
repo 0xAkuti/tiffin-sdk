@@ -348,6 +348,8 @@ fn workspace() -> Res<Workspace> {
             license: s(&p, "license"),
             host_tool,
             ram,
+            cli: b.get("cli").cloned(),
+            adapter: s(b, "adapter"),
             built_with: format!("cargo-tiffin {}", env!("CARGO_PKG_VERSION")),
         };
         if meta.app_id.is_empty() {
@@ -410,6 +412,13 @@ fn describe(p: &Package) {
     match m.ram_bytes() {
         Some(r) => println!("  ram         at most {} KiB on the device", r / 1024),
         None => println!("  ram         not declared"),
+    }
+    if let Some(c) = &p.meta.cli {
+        let names: Vec<&str> = c["commands"].as_array().into_iter().flatten().filter_map(|c| c["name"].as_str()).collect();
+        println!("  commands    tiffin {} {}", c["name"].as_str().unwrap_or("?"), names.join("|"));
+    }
+    if !p.meta.adapter.is_empty() {
+        println!("  adapter     {}", p.meta.adapter);
     }
     for n in names {
         println!("    {n}: {}", tiffin_package::perm_help(n));

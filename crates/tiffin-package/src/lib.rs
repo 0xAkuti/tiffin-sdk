@@ -13,6 +13,7 @@
 //! The device trusts only the manifest. The package signature makes the rest (description,
 //! host tool, the ELF) the developer's word too, so a host tool can show them.
 
+pub mod cli;
 pub mod elf;
 
 use std::io::{Read, Write};
@@ -211,6 +212,13 @@ pub struct Meta {
     /// 0: not declared (manifest format 1).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub ram: usize,
+    /// The app's commands for the computer (`[package.metadata.tiffin.cli]`, [`cli`]): the
+    /// tiffin CLI runs them as `tiffin NAME COMMAND`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli: Option<serde_json::Value>,
+    /// A standard host integration the tiffin CLI sets up ([`cli::ADAPTERS`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub adapter: String,
     /// The tool that built it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub built_with: String,
@@ -281,6 +289,12 @@ impl Package {
     pub fn build(key: &SigningKey, mut meta: Meta, permissions: u32, elf: Vec<u8>) -> Result<Self, String> {
         if !valid_name(&meta.name) {
             return Err(format!("program name {:?}: want [A-Za-z0-9_-]", meta.name));
+        }
+        if let Some(c) = &meta.cli {
+            cli::validate(c).map_err(|e| format!("[package.metadata.tiffin.cli] {e}"))?;
+        }
+        if !meta.adapter.is_empty() && !cli::ADAPTERS.contains(&meta.adapter.as_str()) {
+            return Err(format!("adapter {:?}: one of {}", meta.adapter, cli::ADAPTERS.join(", ")));
         }
         if permissions & SYSTEM_PERMS != 0 {
             return Err("system permissions (host-console, reset, keystore-admin) are only granted to the firmware's own apps".into());
@@ -398,6 +412,12 @@ impl Package {
         }
         if !valid_name(&self.meta.name) {
             return Err(format!("bad program name {:?}", self.meta.name));
+        }
+        if let Some(c) = &self.meta.cli {
+            cli::validate(c).map_err(|e| format!("its commands for the computer are malformed ({e})"))?;
+        }
+        if !self.meta.adapter.is_empty() && !cli::ADAPTERS.contains(&self.meta.adapter.as_str()) {
+            warn.push(format!("works through {:?}, which this tool doesn't know", self.meta.adapter));
         }
         if self.manifest.permissions & SYSTEM_PERMS != 0 {
             warn.push("asks for SYSTEM permissions: only a firmware bundle can grant them".into());
