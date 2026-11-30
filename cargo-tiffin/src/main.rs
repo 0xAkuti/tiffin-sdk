@@ -331,6 +331,11 @@ fn workspace() -> Res<Workspace> {
         };
         let permissions = tiffin_package::parse_perms(&perms).map_err(err)?;
         let host_tool = b.get("host-tool").map(|h| HostTool { name: s(h, "name"), install: s(h, "install"), url: s(h, "url") });
+        let ram = match b.get("ram") {
+            Some(Value::String(r)) => tiffin_package::parse_ram(r).map_err(err)?,
+            None => 0,
+            _ => return Err(err("ram: want a size such as \"320K\"".into())),
+        };
         let meta = Meta {
             format: tiffin_package::FORMAT,
             name: bin.clone(),
@@ -342,6 +347,7 @@ fn workspace() -> Res<Workspace> {
             repository: s(&p, "repository"),
             license: s(&p, "license"),
             host_tool,
+            ram,
             built_with: format!("cargo-tiffin {}", env!("CARGO_PKG_VERSION")),
         };
         if meta.app_id.is_empty() {
@@ -401,6 +407,10 @@ fn describe(p: &Package) {
     println!("  image       {} bytes", p.image.len());
     let names = tiffin_package::perm_names(m.permissions);
     println!("  permissions {}", if names.is_empty() { "none".to_string() } else { names.join(", ") });
+    match m.ram_bytes() {
+        Some(r) => println!("  ram         at most {} KiB on the device", r / 1024),
+        None => println!("  ram         not declared"),
+    }
     for n in names {
         println!("    {n}: {}", tiffin_package::perm_help(n));
     }
