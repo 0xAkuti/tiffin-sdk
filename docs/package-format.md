@@ -34,6 +34,10 @@ package.sig signs  "tiffin.package.v2\0" || SHA-512(tiffin-package.json) || SHA-
 }
 ```
 
+`cli` (optional) declares the app's commands for the computer, and `adapter` (optional) names a
+built-in host integration (Tiffin `docs/app-commands.md`). Both are covered by the package
+signature. Tools check `cli` before they run anything from it, and refuse a malformed one.
+
 `ram` (bytes, optional) must equal the RAM the manifest declares (manifest format 2); without
 it the manifest is format 1 and declares none.
 

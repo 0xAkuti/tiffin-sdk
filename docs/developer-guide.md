@@ -66,10 +66,14 @@ permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido, s
 ram = "256K"                          # the most RAM the app holds: code, data, stack, heap
 # app-version = 7                     # default: MAJOR*1000000 + MINOR*1000 + PATCH
 
-[package.metadata.tiffin.host-tool]      # optional: what users need on the computer
-name = "notes-cli"
-install = "pipx install notes-cli"
-url = "https://example.com/notes"
+[package.metadata.tiffin.cli]            # optional: `tiffin notes add NAME TEXT`, see below
+name = "notes"
+
+[[package.metadata.tiffin.cli.commands]]
+name = "add"
+args = [{ name = "name", type = "text", max = 16 }, { name = "text", type = "text" }]
+request = [{ u8 = 1 }, { str8 = "name" }, { bytes = "text" }]
+done = "added {name}"
 ```
 
 | Permission | Lets the app |
@@ -81,6 +85,24 @@ url = "https://example.com/notes"
 | `storage` | keep small records on the device, sealed for the app |
 
 Ask only for what the app needs: people see the list before they install.
+
+**The computer side.** Most apps need something on the computer too. Declare it in the package,
+and `tiffin install` sets up both halves:
+
+- **Commands** (`[package.metadata.tiffin.cli]`): for each command, its arguments, how they
+  become the request frame, and how the reply is shown. The tiffin CLI runs them as
+  `tiffin NAME COMMAND`, so you write no host program and users install none. Fields are
+  `u8`/`u16`/`u32`/`u64`/`i64`, `str8`/`bytes8` (a length byte first) and `bytes` (the rest), and
+  `"@now"` sends the computer's time. Replies are a status byte (0 ok, others mapped by `errors`),
+  then records (`each`) or one record (`one`), shown with a template such as
+  `"{name:24} {code:0digits}"`. `touch = true` tells the user to touch the device. The complete
+  rules are in Tiffin `docs/app-commands.md`, and TOTP (`tiffin-apps/apps/totp/Cargo.toml`) is
+  a full example. `cargo tiffin build` checks the declaration.
+- **An adapter** (`adapter = "age-plugin"` or `"browser"`): an integration the tiffin CLI already
+  has, such as age's plugin protocol.
+- **A host tool** (`[package.metadata.tiffin.host-tool]`, `name`, `install`, `url`): your own
+  program, which users install themselves (tools show where to get it and never run it). Use
+  this only when commands and adapters aren't enough.
 
 `ram` is how much RAM the app may hold on the device. The device starts the app only if that much
 is free, and holds the app to it: an app that needs more ends with "ran out of RAM" (`tiffin
