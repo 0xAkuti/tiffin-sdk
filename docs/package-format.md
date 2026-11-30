@@ -2,7 +2,7 @@
 
 ## `.tfn`
 
-A zip with five files:
+A zip with seven files:
 
 | File | Content |
 | --- | --- |
@@ -10,16 +10,19 @@ A zip with five files:
 | `manifest.bin` | the 240-byte developer-signed manifest (`docs/app-abi.md`) |
 | `app.img` | the runtime image the device loads: `"TFNI"`, u32 entry, u32 n, n × (u32 virt, u32 size_and_flags), data |
 | `app.elf` | the ELF (for firmware bundles) |
+| `host.json` | the app's computer side (below) |
+| `host.sig` | 64-byte ed25519 signature by the developer key over `host.json` (below) |
 | `package.sig` | 64-byte ed25519 signature by the manifest's developer key |
 
 ```
-package.sig signs  "tiffin.package.v2\0" || SHA-512(tiffin-package.json) || SHA-512(manifest.bin)
-                   || SHA-512(app.img) || SHA-512(app.elf)
+package.sig signs  "tiffin.package.v3\0" || SHA-512(tiffin-package.json) || SHA-512(manifest.bin)
+                   || SHA-512(app.img) || SHA-512(app.elf) || SHA-512(host.json) || SHA-512(host.sig)
+host.sig signs     "tiffin.host.v1\0" || identity (32) || app_version (u32 LE) || SHA-512(host.json)
 ```
 
 ```json
 {
-  "format": 2,
+  "format": 3,
   "name": "notes",
   "app_id": "com.example.notes",
   "version": "0.2.0",
@@ -28,26 +31,46 @@ package.sig signs  "tiffin.package.v2\0" || SHA-512(tiffin-package.json) || SHA-
   "homepage": "https://example.com/notes",
   "repository": "https://github.com/you/notes",
   "license": "Apache-2.0",
-  "host_tool": {"name": "notes-cli", "install": "pipx install notes-cli", "url": "https://example.com/notes"},
   "ram": 262144,
   "built_with": "cargo-tiffin 0.1.0"
 }
 ```
 
-`cli` (optional) declares the app's commands for the computer, and `adapter` (optional) names a
-built-in host integration (Tiffin `docs/app-commands.md`). Both are covered by the package
-signature. Tools check `cli` before they run anything from it, and refuse a malformed one.
-
-`ram` (bytes) must equal the RAM the manifest declares (Tiffin `docs/ram.md`). `format` is 2;
+`ram` (bytes) must equal the RAM the manifest declares (Tiffin `docs/ram.md`). `format` is 3;
 tools refuse any other, and a package without `package.sig`.
 
 `name` is the program name (`[A-Za-z0-9_-]`); `app_version` must equal the manifest's. With
 `version = MAJOR.MINOR.PATCH`, `app_version = MAJOR × 1 000 000 + MINOR × 1000 + PATCH` unless
-the developer sets it. Tools show `host_tool.install` and never run it.
+the developer sets it.
+
+### `host.json`: the computer side
+
+```json
+{
+  "title": "Notes",
+  "about": "Notes only this device can read",
+  "cli": {"name": "notes", "commands": [...]},
+  "screen": {"list": "list", "key": "name", "columns": [...], "add": "add", "actions": [...]},
+  "adapter": "browser",
+  "host_tool": {"name": "notes-cli", "install": "pipx install notes-cli", "url": "https://example.com/notes"}
+}
+```
+
+`title` (required, at most 32 characters) is the app's name for people; `about` (160) a line
+about it. `cli` declares its commands, `screen` its screen in the Tiffin TUI, and `adapter`
+names a built-in host integration (Tiffin `docs/app-commands.md`); all optional. Tools check
+`cli` and `screen` before they use them, and refuse a malformed one. Tools show
+`host_tool.install` and never run it.
+
+`host.sig` is separate from `package.sig` because the device keeps `host.sig ‖ host.json` with
+an installed app (8 KiB at most, Tiffin `docs/app-store.md`), without the rest of the package:
+a computer that reads it from the device checks it with the developer key and identity the
+device's store holds, and the `app_version` running.
 
 An installer checks, in order: the manifest signature; that `app.img`'s code hash is the
 manifest's; the package signature (so the metadata and ELF are the developer's too); that
-the metadata's `app_id`, `app_version` and `ram` match the manifest; the declared commands. The
+the metadata's `app_id`, `app_version` and `ram` match the manifest; `host.sig`; and `host.json`
+(title, commands, screen). The
 device checks the manifest and the code hash again itself.
 
 The zip has fixed timestamps and file order, so the same build gives the same file.

@@ -61,6 +61,8 @@ tiffin-app = { git = "https://github.com/0xAkuti/tiffin-sdk" }
 
 [package.metadata.tiffin]
 id = "com.example.notes"              # unique; reverse-DNS of a name you control
+title = "Notes"                       # the name people see (32 characters at most)
+# about = "Notes only this device can read"   # a line about it (default: description)
 permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido, storage
 ram = "256K"                          # the most RAM the app holds: code, data, stack, heap
 # app-version = 7                     # default: MAJOR*1000000 + MINOR*1000 + PATCH
@@ -97,6 +99,11 @@ and `tiffin install` sets up both halves:
   `"{name:24} {code:0digits}"`. `touch = true` tells the user to touch the device. The complete
   rules are in Tiffin `docs/app-commands.md`, and TOTP (`tiffin-apps/apps/totp/Cargo.toml`) is
   a full example. `cargo tiffin build` checks the declaration.
+- **A screen** (`[package.metadata.tiffin.screen]`): for an app that keeps a list of things,
+  how the Tiffin TUI shows it: the command that lists rows, the key field, the columns (with
+  labels, zero padding and a countdown), a main action, an add form and actions on a row.
+  Give commands and arguments a `label` (and arguments a `placeholder`) so forms read well.
+  TOTP has one; the rules are in Tiffin `docs/app-commands.md`.
 - **An adapter** (`adapter = "age-plugin"` or `"browser"`): an integration the tiffin CLI already
   has, such as age's plugin protocol.
 - **A host tool** (`[package.metadata.tiffin.host-tool]`, `name`, `install`, `url`): your own
