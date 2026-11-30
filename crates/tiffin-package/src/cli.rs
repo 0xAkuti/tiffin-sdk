@@ -9,6 +9,8 @@ use serde_json::Value;
 const ARG_TYPES: &[&str] = &["text", "int", "base32", "hex", "choice"];
 const NUMBERS: &[&str] = &["u8", "u16", "u32", "u64", "i64"];
 const ENCODINGS: &[&str] = &["u8", "u16", "u32", "u64", "i64", "str8", "bytes8", "bytes"];
+/// Reply fields: as in requests, and `text` (the rest, as UTF-8); `bytes` and `text` come last.
+const REPLY_ENCODINGS: &[&str] = &["u8", "u16", "u32", "u64", "i64", "str8", "bytes8", "bytes", "text"];
 const NOW: &str = "@now";
 const MAX_COMMANDS: usize = 32;
 const MAX_ARGS: usize = 16;
@@ -179,8 +181,11 @@ pub fn validate(cli: &Value) -> Result<(), String> {
             }
             let items = r.get("each").or(r.get("one")).and_then(Value::as_array).filter(|i| (1..=MAX_ITEMS).contains(&i.len()));
             let items = items.ok_or_else(|| format!("{what}.reply: want 1-{MAX_ITEMS} fields"))?;
-            for it in items {
-                let (enc, val, extras) = item(it, &format!("{what}.reply"), &ENCODINGS[..7])?;
+            for (k, it) in items.iter().enumerate() {
+                let (enc, val, extras) = item(it, &format!("{what}.reply"), REPLY_ENCODINGS)?;
+                if (enc == "bytes" || enc == "text") && (k != items.len() - 1 || each) {
+                    return Err(format!("{what}.reply: bytes and text (the rest) come last, in one = [...]"));
+                }
                 let f = val.as_str().filter(|f| field_ok(f) && !fields.contains(*f));
                 let f = f.ok_or_else(|| format!("{what}.reply: each field needs its own name"))?;
                 if extras.iter().any(|e| *e != "names") {
@@ -251,5 +256,6 @@ mod tests {
         assert!(bad(&["commands", "2", "request"], json!([{"u8": "@now"}])).contains("@now"));
         assert!(bad(&["commands", "1", "args", "0", "filter"], json!("nope")).contains("filter"));
         assert!(bad(&["errors"], json!({"0": "x"})).contains("cli.errors"));
+        assert!(bad(&["commands", "1", "reply", "each"], json!([{"text": "name"}])).contains("come last"));
     }
 }
