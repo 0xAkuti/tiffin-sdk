@@ -109,7 +109,7 @@ fn main() -> ! {
 
 | Call | Returns |
 | --- | --- |
-| `app.identity()` | `Identity`: app id, version, permissions, identity, code hash, developer key |
+| `app.identity()` | `Identity`: app id, version, permissions, identity, code hash, developer key, and whether the device has recovery words (`device_has_recovery_words()`) |
 | `app.x25519_public(purpose)` | your public key for `purpose` (send it to peers) |
 | `app.x25519_agree(purpose, peer)` | the X25519 shared secret with `peer` (zeroed on drop) |
 | `app.seal(purpose, secret)` | a blob of `secret.len() + 29` bytes |

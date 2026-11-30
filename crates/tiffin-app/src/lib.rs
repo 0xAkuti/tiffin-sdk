@@ -48,10 +48,18 @@ pub struct Identity {
     pub code_hash: [u8; 64],
     /// The developer key that signed the manifest.
     pub developer: [u8; 32],
+    /// How the device's keys were made (`wire::whoami::ORIGIN_*`; 0 on firmware that doesn't say).
+    pub device_origin: u8,
 }
 
 impl Identity {
     pub fn verified(&self) -> bool { self.status == wire::whoami::STATUS_VERIFIED }
+
+    /// The device's keys come from recovery words: another device set up with the same words has
+    /// the same keys (Tiffin docs/recovery.md). FIDO calls such credentials "backed up".
+    pub fn device_has_recovery_words(&self) -> bool {
+        matches!(self.device_origin, wire::whoami::ORIGIN_GENERATED | wire::whoami::ORIGIN_IMPORTED)
+    }
 
     /// True if the manifest grants all bits of `perm` (see [`perm`]).
     pub fn has(&self, perm: u32) -> bool { self.permissions & perm == perm }
@@ -70,6 +78,7 @@ impl Identity {
             code_hash: b[44..108].try_into().unwrap(),
             app_id: String::from_utf8_lossy(&b[108..108 + n]).into_owned(),
             developer: b[172..204].try_into().unwrap(),
+            device_origin: b.get(wire::whoami::ORIGIN).copied().unwrap_or(0),
         })
     }
 }
@@ -204,6 +213,13 @@ mod tests {
         assert_eq!(id.app_version, 3);
         assert!(id.has(perm::USB_FRAMES) && !id.has(perm::USER_PRESENCE));
         assert_eq!((id.identity, id.code_hash[0], id.developer), ([1; 32], 2, [4; 32]));
+        assert!(!id.device_has_recovery_words()); // firmware that doesn't say
+        let mut longer = [0u8; wire::whoami::LEN + 1];
+        longer[..wire::whoami::LEN].copy_from_slice(&b);
+        longer[wire::whoami::ORIGIN] = wire::whoami::ORIGIN_IMPORTED;
+        assert!(Identity::read(&longer).unwrap().device_has_recovery_words());
+        longer[wire::whoami::ORIGIN] = wire::whoami::ORIGIN_NO_WORDS;
+        assert!(!Identity::read(&longer).unwrap().device_has_recovery_words());
         b[1] = 65;
         assert_eq!(Identity::read(&b), None);
     }

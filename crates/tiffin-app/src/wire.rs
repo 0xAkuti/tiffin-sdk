@@ -66,6 +66,13 @@ pub mod whoami {
     pub const STATUS_VERIFIED: u8 = 1;
     pub const STATUS_NO_MANIFEST: u8 = 2;
     pub const STATUS_BAD_MANIFEST: u8 = 3;
+    /// After the identity: how the device's master was made (Tiffin docs/recovery.md).
+    pub const ORIGIN: usize = LEN;
+    pub const ORIGIN_NONE: u8 = 0;
+    pub const ORIGIN_LEGACY: u8 = 1;
+    pub const ORIGIN_GENERATED: u8 = 2;
+    pub const ORIGIN_IMPORTED: u8 = 3;
+    pub const ORIGIN_NO_WORDS: u8 = 4;
 }
 
 /// Key operation page (`OP_X25519_*`): result u32, purpose_len u32, purpose[32], input[32],
