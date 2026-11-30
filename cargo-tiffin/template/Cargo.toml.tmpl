@@ -17,15 +17,49 @@ id = "@@id@@"
 # keys: its own keys and sealed storage. usb-frames: talk to programs on the computer.
 # user-presence: ask for a touch.
 permissions = ["keys", "usb-frames"]
+# The most RAM the app holds on the device: code, data, stack and heap. `tiffin list` shows how
+# much it holds and the most it held; going over ends the app.
+ram = "192K"
 # The version the device compares is derived from `version` above
 # (MAJOR * 1000000 + MINOR * 1000 + PATCH); set it yourself with:
 # app-version = 1
 
-# A program on the computer that goes with the app, shown to people who install it:
-# [package.metadata.tiffin.host-tool]
-# name = "@@name@@-cli"
-# install = "pipx install @@name@@-cli"
-# url = "https://example.com/@@name@@"
+# The app's commands on the computer: `tiffin @@name@@ hello NAME` and so on, set up by
+# `tiffin install` (no program to write or install; Tiffin docs/app-commands.md).
+[package.metadata.tiffin.cli]
+name = "@@name@@"
+about = "the Tiffin app template"
+
+[package.metadata.tiffin.cli.errors]
+1 = "the app didn't understand the request"
+2 = "the key service refused (is the device set up? tiffin setup)"
+
+[[package.metadata.tiffin.cli.commands]]
+name = "hello"
+help = "say hello"
+args = [{ name = "name", type = "text", default = "world" }]
+request = [{ u8 = 1 }, { bytes = "name" }]
+reply = { one = [{ text = "greeting" }], show = "{greeting}" }
+
+[[package.metadata.tiffin.cli.commands]]
+name = "identity"
+help = "this app's identity"
+request = [{ u8 = 2 }]
+reply = { one = [{ bytes = "identity" }], show = "{identity}" }
+
+[[package.metadata.tiffin.cli.commands]]
+name = "seal"
+help = "seal a secret: only this app on this device can open the blob"
+args = [{ name = "secret", type = "text", max = 256, secret = true }]
+request = [{ u8 = 3 }, { bytes = "secret" }]
+reply = { one = [{ bytes = "blob" }], show = "{blob}" }
+
+[[package.metadata.tiffin.cli.commands]]
+name = "unseal"
+help = "open a blob from seal"
+args = [{ name = "blob", type = "hex", max = 512 }]
+request = [{ u8 = 4 }, { bytes = "blob" }]
+reply = { one = [{ text = "secret" }], show = "{secret}" }
 
 [profile.release]
 codegen-units = 1

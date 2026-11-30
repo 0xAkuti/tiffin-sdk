@@ -11,7 +11,7 @@
 //! | 3 seal | a secret (up to 256 bytes) | a blob only this app on this device can open |
 //! | 4 unseal | a blob from op 3 | the secret |
 //!
-//! Try it: `python3 host/@@name@@.py hello world` (or `tiffin send @@id@@ 01776f726c64`).
+//! Try it: `tiffin @@name@@ hello world` (the commands are declared in Cargo.toml).
 
 use tiffin_app::App;
 

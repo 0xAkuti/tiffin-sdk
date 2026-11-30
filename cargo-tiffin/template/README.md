@@ -5,7 +5,7 @@ A [Tiffin](https://github.com/0xAkuti/tiffin) app, made with `cargo tiffin new`.
 ```sh
 cargo tiffin build                  # target/tiffin/@@name@@-0.1.0.tfn, signed with your developer key
 tiffin install target/tiffin/@@name@@-0.1.0.tfn
-python3 host/@@name@@.py hello world
+tiffin @@name@@ hello world             # its commands, declared in Cargo.toml
 ```
 
 Release: push a tag (`git tag v0.1.0 && git push --tags`) with the repository secret

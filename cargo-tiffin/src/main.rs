@@ -132,7 +132,6 @@ const TEMPLATE: &[(&str, &str)] = &[
     (".gitignore", include_str!("../template/.gitignore")),
     ("README.md", include_str!("../template/README.md")),
     ("src/main.rs", include_str!("../template/src/main.rs")),
-    ("host/@@name@@.py", include_str!("../template/host/@@name@@.py")),
     (".github/workflows/release.yml", include_str!("../template/.github/workflows/release.yml")),
 ];
 
@@ -333,8 +332,7 @@ fn workspace() -> Res<Workspace> {
         let host_tool = b.get("host-tool").map(|h| HostTool { name: s(h, "name"), install: s(h, "install"), url: s(h, "url") });
         let ram = match b.get("ram") {
             Some(Value::String(r)) => tiffin_package::parse_ram(r).map_err(err)?,
-            None => 0,
-            _ => return Err(err("ram: want a size such as \"320K\"".into())),
+            _ => return Err(err("needs ram = \"256K\": the most RAM the app holds on the device (tiffin list shows it)".into())),
         };
         let meta = Meta {
             format: tiffin_package::FORMAT,
@@ -409,10 +407,7 @@ fn describe(p: &Package) {
     println!("  image       {} bytes", p.image.len());
     let names = tiffin_package::perm_names(m.permissions);
     println!("  permissions {}", if names.is_empty() { "none".to_string() } else { names.join(", ") });
-    match m.ram_bytes() {
-        Some(r) => println!("  ram         at most {} KiB on the device", r / 1024),
-        None => println!("  ram         not declared"),
-    }
+    println!("  ram         at most {} KiB on the device", m.ram_bytes() / 1024);
     if let Some(c) = &p.meta.cli {
         let names: Vec<&str> = c["commands"].as_array().into_iter().flatten().filter_map(|c| c["name"].as_str()).collect();
         println!("  commands    tiffin {} {}", c["name"].as_str().unwrap_or("?"), names.join("|"));
