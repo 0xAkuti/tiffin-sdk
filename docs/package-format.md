@@ -1,6 +1,6 @@
 # Packages, releases and indexes
 
-## `.tfn` (format 2)
+## `.tfn`
 
 A zip with five files:
 
@@ -38,8 +38,8 @@ package.sig signs  "tiffin.package.v2\0" || SHA-512(tiffin-package.json) || SHA-
 built-in host integration (Tiffin `docs/app-commands.md`). Both are covered by the package
 signature. Tools check `cli` before they run anything from it, and refuse a malformed one.
 
-`ram` (bytes, optional) must equal the RAM the manifest declares (manifest format 2); without
-it the manifest is format 1 and declares none.
+`ram` (bytes) must equal the RAM the manifest declares (Tiffin `docs/ram.md`). `format` is 2;
+tools refuse any other, and a package without `package.sig`.
 
 `name` is the program name (`[A-Za-z0-9_-]`); `app_version` must equal the manifest's. With
 `version = MAJOR.MINOR.PATCH`, `app_version = MAJOR × 1 000 000 + MINOR × 1000 + PATCH` unless
@@ -47,9 +47,8 @@ the developer sets it. Tools show `host_tool.install` and never run it.
 
 An installer checks, in order: the manifest signature; that `app.img`'s code hash is the
 manifest's; the package signature (so the metadata and ELF are the developer's too); that
-the metadata's `app_id` and `app_version` match the manifest. The device checks the manifest
-and the code hash again itself. Format 1 (no `package.sig`, metadata `{"format": 1, "name"}`)
-is still read: only its manifest is signed.
+the metadata's `app_id`, `app_version` and `ram` match the manifest; the declared commands. The
+device checks the manifest and the code hash again itself.
 
 The zip has fixed timestamps and file order, so the same build gives the same file.
 

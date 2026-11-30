@@ -11,7 +11,7 @@ cargo tiffin new hello --id com.example.hello
 cd hello
 cargo tiffin build                  # target/tiffin/hello-0.1.0.tfn, signed
 tiffin install target/tiffin/hello-0.1.0.tfn      # on the device plugged into this computer
-python3 host/hello.py hello world
+tiffin hello hello world            # its commands, declared in Cargo.toml
 ```
 
 Push a tag and the generated GitHub workflow publishes a signed release; anyone then installs

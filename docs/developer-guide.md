@@ -42,10 +42,9 @@ cargo tiffin new notes --id com.example.notes
 
 ```
 notes/
-  Cargo.toml                    [package.metadata.tiffin]: id, permissions, host tool
+  Cargo.toml                    [package.metadata.tiffin]: id, permissions, ram, its commands
   rust-toolchain.toml           rustc 1.98.1 (the Xous std library is built for it)
   src/main.rs                   the app
-  host/notes.py                 a host program that talks to it
   .github/workflows/release.yml signed releases on tags
 ```
 
@@ -171,7 +170,8 @@ collections); the crates.io ecosystem works if it builds for `riscv32imac-unknow
 ```sh
 cargo tiffin build                # release build, signed, packaged; checks itself
 tiffin install target/tiffin/notes-0.1.0.tfn --ram    # until the next reboot, no owner needed
-tiffin send com.example.notes 01   # one raw frame
+tiffin notes hello world          # its declared commands (or `tiffin tui`, Apps, Commands)
+tiffin dev send com.example.notes 01   # one raw frame
 tiffin install target/tiffin/notes-0.1.0.tfn          # keep it (asks to set up the owner once)
 ```
 
