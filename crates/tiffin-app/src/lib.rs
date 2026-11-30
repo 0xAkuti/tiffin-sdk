@@ -32,6 +32,14 @@ mod client;
 #[cfg(target_os = "xous")]
 pub use client::{App, Request, init};
 
+/// The app's heap: gives free memory back to the kernel (feature `heap`, on by default), so
+/// other apps can use it after this one's busiest moment. [`HEAP`]`.trim(0)` gives back what it
+/// can right away. The device holds each app to the RAM its manifest declares
+/// (`[package.metadata.tiffin] ram`).
+#[cfg(all(target_os = "xous", feature = "heap"))]
+#[global_allocator]
+pub static HEAP: tiffin_dlmalloc::Heap = tiffin_dlmalloc::Heap::new();
+
 /// Permission bits (`Identity::permissions`, `[package.metadata.tiffin] permissions`).
 pub use tiffin_manifest::perm;
 

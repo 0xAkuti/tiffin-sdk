@@ -650,12 +650,17 @@ name = "tiffin-app"
 version = "0.1.0"
 dependencies = [
  "log",
+ "tiffin-dlmalloc",
  "tiffin-manifest",
  "xous",
  "xous-api-log",
  "xous-api-names",
  "zeroize",
 ]
+
+[[package]]
+name = "tiffin-dlmalloc"
+version = "0.1.0"
 
 [[package]]
 name = "tiffin-manifest"
