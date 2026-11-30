@@ -86,7 +86,7 @@ impl Identity {
             code_hash: b[44..108].try_into().unwrap(),
             app_id: String::from_utf8_lossy(&b[108..108 + n]).into_owned(),
             developer: b[172..204].try_into().unwrap(),
-            device_origin: b.get(wire::whoami::ORIGIN).copied().unwrap_or(0),
+            device_origin: b[wire::whoami::ORIGIN],
         })
     }
 }
@@ -221,13 +221,12 @@ mod tests {
         assert_eq!(id.app_version, 3);
         assert!(id.has(perm::USB_FRAMES) && !id.has(perm::USER_PRESENCE));
         assert_eq!((id.identity, id.code_hash[0], id.developer), ([1; 32], 2, [4; 32]));
-        assert!(!id.device_has_recovery_words()); // firmware that doesn't say
-        let mut longer = [0u8; wire::whoami::LEN + 1];
-        longer[..wire::whoami::LEN].copy_from_slice(&b);
-        longer[wire::whoami::ORIGIN] = wire::whoami::ORIGIN_IMPORTED;
-        assert!(Identity::read(&longer).unwrap().device_has_recovery_words());
-        longer[wire::whoami::ORIGIN] = wire::whoami::ORIGIN_NO_WORDS;
-        assert!(!Identity::read(&longer).unwrap().device_has_recovery_words());
+        assert!(!id.device_has_recovery_words()); // not set up
+        b[wire::whoami::ORIGIN] = wire::whoami::ORIGIN_IMPORTED;
+        assert!(Identity::read(&b).unwrap().device_has_recovery_words());
+        b[wire::whoami::ORIGIN] = wire::whoami::ORIGIN_NO_WORDS;
+        assert!(!Identity::read(&b).unwrap().device_has_recovery_words());
+        assert_eq!(Identity::read(&b[..wire::whoami::LEN - 1]), None);
         b[1] = 65;
         assert_eq!(Identity::read(&b), None);
     }

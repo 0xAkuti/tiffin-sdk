@@ -59,17 +59,16 @@ pub const KEY_NOT_READY: u32 = 4;
 pub const KEY_NO_ANSWER: u32 = 0xffff_ffff;
 
 /// `OP_WHOAMI` page: status u8, app_id_len u8, 2 zero bytes, app_version u32,
-/// permissions u32, identity[32], code_hash[64], app_id[64], dev_pubkey[32].
+/// permissions u32, identity[32], code_hash[64], app_id[64], dev_pubkey[32], origin u8.
 pub mod whoami {
-    pub const LEN: usize = 204;
+    pub const LEN: usize = 205;
     pub const STATUS_UNKNOWN: u8 = 0;
     pub const STATUS_VERIFIED: u8 = 1;
     pub const STATUS_NO_MANIFEST: u8 = 2;
     pub const STATUS_BAD_MANIFEST: u8 = 3;
     /// After the identity: how the device's master was made (Tiffin docs/recovery.md).
-    pub const ORIGIN: usize = LEN;
+    pub const ORIGIN: usize = 204;
     pub const ORIGIN_NONE: u8 = 0;
-    pub const ORIGIN_LEGACY: u8 = 1;
     pub const ORIGIN_GENERATED: u8 = 2;
     pub const ORIGIN_IMPORTED: u8 = 3;
     pub const ORIGIN_NO_WORDS: u8 = 4;
