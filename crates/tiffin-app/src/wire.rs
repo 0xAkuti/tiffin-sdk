@@ -25,6 +25,9 @@ pub const OP_FRAME_REPLY: usize = 1281;
 pub const OP_FIDO_RECV: usize = 1283;
 pub const OP_FIDO_SEND: usize = 1284;
 pub const OP_PRESENCE_WAIT: usize = 1285;
+/// Ledger-compatible HID interface (firmware built with `ledger-compat`; `hid` page as for FIDO).
+pub const OP_LEDGER_RECV: usize = 1289;
+pub const OP_LEDGER_SEND: usize = 1290;
 
 /// Every request lends one page of this size.
 pub const PAGE: usize = 4096;

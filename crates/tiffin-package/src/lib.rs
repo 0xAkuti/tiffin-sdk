@@ -173,6 +173,7 @@ pub fn perm_help(name: &str) -> &'static str {
         "user-presence" => "ask you to touch the device (or press its button)",
         "storage" => "keep its own data on the device (sealed: only it can read it)",
         "fido" => "be your FIDO security key: browsers use it to register and sign in to websites",
+        "ledger-hid" => "answer wallets as a Ledger-compatible device (firmware built with ledger-compat)",
         "host-console" => "SYSTEM: the USB console and keystrokes to the computer",
         "reset" => "SYSTEM: reset the device",
         "keystore-admin" => "SYSTEM: raw key store operations",

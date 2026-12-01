@@ -240,6 +240,19 @@ impl App {
         self.hid_op(wire::OP_FIDO_SEND, 0, Some(report)).map(|_| ())
     }
 
+    /// Next 64-byte report from the host on the Ledger-compatible HID interface (APDUs in
+    /// Ledger's HID framing), waiting up to `timeout_ms` (0: don't wait; `u32::MAX`: for ever).
+    /// Needs `ledger-hid`; the first app that uses the interface holds it. Firmware without the
+    /// interface (built without `ledger-compat`) answers `Denied`.
+    pub fn ledger_recv(&self, timeout_ms: u32) -> Result<[u8; 64], HidError> {
+        self.hid_op(wire::OP_LEDGER_RECV, timeout_ms, None)
+    }
+
+    /// Sends one 64-byte report to the host on the Ledger-compatible HID interface.
+    pub fn ledger_send(&self, report: &[u8; 64]) -> Result<(), HidError> {
+        self.hid_op(wire::OP_LEDGER_SEND, 0, Some(report)).map(|_| ())
+    }
+
     /// Waits up to `timeout_ms` (at most 30 s) for the user to touch the device's touch pad
     /// (PB1 on a Dabao) or press PROG. Needs `user-presence`. A touch keeps USB up: reply right
     /// away. A PROG press on a Dabao disconnects USB until it is released, so a reply sent

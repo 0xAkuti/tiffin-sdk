@@ -63,7 +63,7 @@ tiffin-app = { git = "https://github.com/0xAkuti/tiffin-sdk" }
 id = "com.example.notes"              # unique; reverse-DNS of a name you control
 title = "Notes"                       # the name people see (32 characters at most)
 # about = "Notes only this device can read"   # a line about it (default: description)
-permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido, storage
+permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido, storage, ledger-hid
 ram = "256K"                          # the most RAM the app holds: code, data, stack, heap
 # app-version = 7                     # default: MAJOR*1000000 + MINOR*1000 + PATCH
 
@@ -160,6 +160,7 @@ fn main() -> ! {
 | `app.wait_for_press(ms)` | `Ok` when the user taps the touch pad or presses the button; `Err(HidError::Refused)` on a double tap (`user-presence`, at most 30 s per call) |
 | `app.wait_for_touch_or_window(ms)` | the same, but a hold (2 s) also opens a 5-minute window in which this app's waits are answered at once: `Approval::Touch`, `Opened` or `Window` (with the time left). For batches the owner starts (files, commits), never for a sign-in |
 | `app.fido_recv(ms)` / `app.fido_send(report)` | 64-byte reports on the FIDO HID interface (`fido`) |
+| `app.ledger_recv(ms)` / `app.ledger_send(report)` | 64-byte reports on the Ledger-compatible HID interface (`ledger-hid`; firmware built with `ledger-compat`) |
 | `app.serve(f)` / `listen()` + `reply()` | frames from host programs |
 
 Purposes keep uses apart: the key for `"age"` has nothing to do with the key for `"backup"`.
