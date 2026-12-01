@@ -158,6 +158,7 @@ fn main() -> ! {
 | `app.data_read(id)` / `data_write(id, bytes)` | a record (`storage`): up to 432 bytes under a `u16` id; a write is all or nothing |
 | `app.data_delete(id)` / `data_list()` / `data_room()` | remove one; your ids; how many more you can add |
 | `app.wait_for_press(ms)` | `Ok` when the user taps the touch pad or presses the button; `Err(HidError::Refused)` on a double tap (`user-presence`, at most 30 s per call) |
+| `app.wait_for_touch_or_window(ms)` | the same, but a hold (2 s) also opens a 5-minute window in which this app's waits are answered at once: `Approval::Touch`, `Opened` or `Window` (with the time left). For batches the owner starts (files, commits), never for a sign-in |
 | `app.fido_recv(ms)` / `app.fido_send(report)` | 64-byte reports on the FIDO HID interface (`fido`) |
 | `app.serve(f)` / `listen()` + `reply()` | frames from host programs |
 

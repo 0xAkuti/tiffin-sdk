@@ -3,7 +3,7 @@
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::wire::{self, frame, hid, key_op, p256_op, random_op, seal_op};
-use crate::{DataError, FrameError, HidError, Identity, KeyError};
+use crate::{Approval, DataError, FrameError, HidError, Identity, KeyError};
 
 /// One page lent to a service. Zeroed and unmapped on drop: pages carry keys and secrets.
 struct Page(xous::MemoryRange);
@@ -250,6 +250,28 @@ impl App {
     /// at once; tell the computer it was refused, not that nobody touched.
     pub fn wait_for_press(&self, timeout_ms: u32) -> Result<(), HidError> {
         self.hid_op(wire::OP_PRESENCE_WAIT, timeout_ms, None).map(|_| ())
+    }
+
+    /// Like [`wait_for_press`](Self::wait_for_press), but a touch window may cover this wait.
+    /// A tap approves this use only (when let go, so it can't be the start of a hold). A hold
+    /// of the touch pad (2 s) approves it and opens a window: for the next 5 minutes this
+    /// app's waits through this call are answered at once, without a touch, until the owner
+    /// locks the device (`tiffin lock`, or a double tap while nothing waits) or the app ends.
+    /// The window belongs to this running app (its PID and identity) on the device; any
+    /// program on the computer that can reach the app uses it, so only ask this for uses
+    /// where that is acceptable: decrypting a batch of files, signing a run of commits. Never
+    /// for a security-key sign-in. Say in the reply how it was approved
+    /// ([`Approval`]) so the computer can tell the owner a window is open.
+    pub fn wait_for_touch_or_window(&self, timeout_ms: u32) -> Result<Approval, HidError> {
+        let mut flag = [0u8; 64];
+        flag[0] = hid::WAIT_WINDOW;
+        let out = self.hid_op(wire::OP_PRESENCE_WAIT, timeout_ms, Some(&flag))?;
+        let ms_left = u32::from_le_bytes([out[4], out[5], out[6], out[7]]);
+        Ok(match out[0] {
+            hid::HOW_OPENED => Approval::Opened { ms_left },
+            hid::HOW_WINDOW => Approval::Window { ms_left },
+            _ => Approval::Touch,
+        })
     }
 
     /// Waits for the next frame a host program sends to this app. Needs `usb-frames`.

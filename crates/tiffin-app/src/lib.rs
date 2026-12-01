@@ -194,6 +194,18 @@ impl HidError {
     }
 }
 
+/// How the owner approved a wait that a touch window may cover
+/// ([`App::wait_for_touch_or_window`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Approval {
+    /// A tap (or PROG press): this use only.
+    Touch,
+    /// A hold: this use, and the app's window is open for `ms_left` more.
+    Opened { ms_left: u32 },
+    /// The app's open window, with no touch; `ms_left` remain.
+    Window { ms_left: u32 },
+}
+
 /// Why the router gave no frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameError {
