@@ -246,7 +246,8 @@ impl App {
     /// right after `Ok` is usually lost; the host repeats its request once the device is back,
     /// and the next wait within 10 s returns `Ok` at once (one press, one repeat). A touch or
     /// press while nothing waits counts for nothing (but one that is still held when the next
-    /// wait begins does, once).
+    /// wait begins does, once). A double tap of the touch pad refuses: `Err(HidError::Refused)`,
+    /// at once; tell the computer it was refused, not that nobody touched.
     pub fn wait_for_press(&self, timeout_ms: u32) -> Result<(), HidError> {
         self.hid_op(wire::OP_PRESENCE_WAIT, timeout_ms, None).map(|_| ())
     }

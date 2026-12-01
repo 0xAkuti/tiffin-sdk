@@ -157,7 +157,7 @@ fn main() -> ! {
 | `app.random()` | 32 bytes from the true random number generator |
 | `app.data_read(id)` / `data_write(id, bytes)` | a record (`storage`): up to 432 bytes under a `u16` id; a write is all or nothing |
 | `app.data_delete(id)` / `data_list()` / `data_room()` | remove one; your ids; how many more you can add |
-| `app.wait_for_press(ms)` | `Ok` when the user presses the button (`user-presence`, at most 30 s per call) |
+| `app.wait_for_press(ms)` | `Ok` when the user taps the touch pad or presses the button; `Err(HidError::Refused)` on a double tap (`user-presence`, at most 30 s per call) |
 | `app.fido_recv(ms)` / `app.fido_send(report)` | 64-byte reports on the FIDO HID interface (`fido`) |
 | `app.serve(f)` / `listen()` + `reply()` | frames from host programs |
 

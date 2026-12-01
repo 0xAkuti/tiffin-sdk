@@ -198,6 +198,8 @@ pub mod hid {
     pub const HANGUP: u32 = 4;
     /// Another app is waiting for a press.
     pub const BUSY: u32 = 5;
+    /// The owner refused on the device: a double tap of the touch pad (`wait_for_press`).
+    pub const REFUSED: u32 = 6;
 
     pub fn write(p: &mut [u8], code: u32, arg: u32, report: Option<&[u8; REPORT]>) {
         p[..LEN].fill(0);

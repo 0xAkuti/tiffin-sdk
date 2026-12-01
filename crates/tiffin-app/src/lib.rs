@@ -173,6 +173,8 @@ pub enum HidError {
     Hangup,
     /// Another app is waiting for a press.
     Busy,
+    /// The owner refused on the device (a double tap): don't go ahead, and say so.
+    Refused,
     /// The service did not answer.
     NoAnswer,
 }
@@ -186,6 +188,7 @@ impl HidError {
             wire::hid::DENIED | wire::hid::WAIT => Some(Self::Denied),
             wire::hid::HANGUP => Some(Self::Hangup),
             wire::hid::BUSY => Some(Self::Busy),
+            wire::hid::REFUSED => Some(Self::Refused),
             _ => Some(Self::NoAnswer),
         }
     }
