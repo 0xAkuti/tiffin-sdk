@@ -333,7 +333,7 @@ fn workspace() -> Res<Workspace> {
         let permissions = tiffin_package::parse_perms(&perms).map_err(err)?;
         let ram = match b.get("ram") {
             Some(Value::String(r)) => tiffin_package::parse_ram(r).map_err(err)?,
-            _ => return Err(err("needs ram = \"256K\": the most RAM the app holds on the device (tiffin list shows it)".into())),
+            _ => return Err(err("needs ram = \"128K\": the RAM the app holds beyond its code and data (heap, stacks; tiffin list shows it)".into())),
         };
         let meta = Meta {
             format: tiffin_package::FORMAT,
@@ -418,7 +418,15 @@ fn describe(p: &Package) {
     println!("  image       {} bytes", p.image.len());
     let names = tiffin_package::perm_names(m.permissions);
     println!("  permissions {}", if names.is_empty() { "none".to_string() } else { names.join(", ") });
-    println!("  ram         at most {} KiB on the device", m.ram_bytes() / 1024);
+    let span = tiffin_package::image_span(&p.image).unwrap_or(0);
+    match m.ram_beyond(span) {
+        Some(beyond) => println!(
+            "  ram         {} KiB for heap and stacks, besides {} KiB of code and data (read-only parts run from the store when kept)",
+            beyond / 1024,
+            span / 1024
+        ),
+        None => println!("  ram         {} KiB declared, less than its code and data", m.ram_bytes() / 1024),
+    }
     if let Some(c) = p.host.get("cli") {
         let names: Vec<&str> = c["commands"].as_array().into_iter().flatten().filter_map(|c| c["name"].as_str()).collect();
         println!("  commands    tiffin {} {}", c["name"].as_str().unwrap_or("?"), names.join("|"));

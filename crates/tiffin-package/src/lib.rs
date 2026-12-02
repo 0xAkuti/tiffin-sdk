@@ -109,9 +109,6 @@ pub fn image_span(image: &[u8]) -> Result<usize, String> {
     Ok(hi.saturating_sub(lo) + RAM_PAGE)
 }
 
-/// Least RAM an app may declare: its code and data, a page of stack and a page of heap.
-pub fn min_ram(image: &[u8]) -> Result<usize, String> { Ok(image_span(image)? + 2 * RAM_PAGE) }
-
 /// A RAM size: `320K`, `320KiB`, `1M` or `1MiB` (bytes; whole pages).
 pub fn parse_ram(s: &str) -> Result<usize, String> {
     let t = s.trim();
@@ -290,12 +287,8 @@ impl Package {
         if image.len() > MAX_IMAGE {
             return Err(format!("the runtime image is {} bytes; the device takes up to {MAX_IMAGE}", image.len()));
         }
-        if meta.ram < min_ram(&image)? {
-            return Err(format!(
-                "ram = {} KiB is less than the app's code and data need ({} KiB)",
-                meta.ram / 1024,
-                min_ram(&image)? / 1024
-            ));
+        if meta.ram < tiffin_manifest::MIN_BEYOND {
+            return Err(format!("ram = {} KiB: an app needs at least {} KiB for its stack and heap", meta.ram / 1024, tiffin_manifest::MIN_BEYOND / 1024));
         }
         let manifest = sign_manifest(key, &meta.app_id, meta.app_version, permissions, meta.ram, image_code_hash(&image)?)?;
         meta.format = FORMAT;
@@ -407,7 +400,7 @@ impl Package {
         if self.manifest.permissions & SYSTEM_PERMS != 0 {
             return Err("asks for system permissions, which only the firmware's own apps have".into());
         }
-        if self.manifest.ram_bytes() < min_ram(&self.image)? {
+        if self.manifest.ram_beyond(image_span(&self.image)?).is_none() {
             return Err("declares less RAM than its own code and data".into());
         }
         Ok(Vec::new())
@@ -469,7 +462,9 @@ mod tests {
         }
         // 0x2000_0000 .. 0x2001_1000 (17 pages) and the start page
         assert_eq!(image_span(&img), Ok(18 * RAM_PAGE));
-        assert_eq!(min_ram(&img), Ok(20 * RAM_PAGE));
+        // format 2: the RAM beyond the image
+        assert_eq!(m.format, tiffin_manifest::FORMAT);
+        assert_eq!(m.ram_beyond(image_span(&img).unwrap()), Some(320 * 1024));
     }
 
     #[test]
