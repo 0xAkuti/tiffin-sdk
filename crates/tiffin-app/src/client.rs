@@ -171,6 +171,23 @@ impl App {
         }
     }
 
+    /// The BIP32 node `m/44'/coin'` of the device's BIP39 seed (private key || chain code): the
+    /// branch other wallets use for that coin with the same recovery phrase. Derive accounts
+    /// below it (`m/44'/60'/0'/0/0`, ...). Needs the coin's wallet permission (`wallet-eth`:
+    /// coin 60); `NoPermission` for any other coin.
+    pub fn wallet_node(&self, coin: u32) -> Result<Zeroizing<[u8; 64]>, KeyError> {
+        let mut p = Page::new().map_err(|_| KeyError::NoAnswer)?;
+        wire::wallet_op::request(p.bytes(), coin);
+        p.lend_mut(self.keys, wire::OP_WALLET_NODE).map_err(|_| KeyError::NoAnswer)?;
+        let (r, out) = wire::wallet_op::result(p.bytes());
+        let node = Zeroizing::new(out);
+        p.bytes()[..wire::wallet_op::LEN].fill(0);
+        match KeyError::from_word(r) {
+            None => Ok(node),
+            Some(e) => Err(e),
+        }
+    }
+
     fn data_op(&self, op: u8, id: u16, data: &[u8]) -> Result<Zeroizing<Vec<u8>>, DataError> {
         if data.len() > wire::data::MAX_RECORD {
             return Err(DataError::BadInput);

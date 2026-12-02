@@ -18,6 +18,8 @@ pub const OP_P256_SIGN: usize = 8203;
 pub const OP_RANDOM: usize = 8204;
 /// The app's records on the device (layout in [`data`]).
 pub const OP_DATA: usize = 8205;
+/// The app's wallet branch of the device's BIP39 seed (layout in [`wallet_op`]).
+pub const OP_WALLET_NODE: usize = 8206;
 /// USB router opcodes (lent page, `PAGE` bytes).
 pub const OP_FRAME_LISTEN: usize = 1280;
 pub const OP_FRAME_REPLY: usize = 1281;
@@ -141,6 +143,20 @@ pub mod random_op {
     }
 
     pub fn result(page: &[u8]) -> (u32, [u8; 32]) { (super::u32_at(page, 0), page[4..36].try_into().unwrap()) }
+}
+
+/// `OP_WALLET_NODE` page: result u32, coin type u32, the BIP32 node `m/44'/coin'` (private key
+/// || chain code, 64 bytes).
+pub mod wallet_op {
+    pub const LEN: usize = 72;
+
+    pub fn request(page: &mut [u8], coin: u32) {
+        page[..LEN].fill(0);
+        page[0..4].copy_from_slice(&super::KEY_NO_ANSWER.to_le_bytes());
+        page[4..8].copy_from_slice(&coin.to_le_bytes());
+    }
+
+    pub fn result(page: &[u8]) -> (u32, [u8; 64]) { (super::u32_at(page, 0), page[8..72].try_into().unwrap()) }
 }
 
 /// `OP_DATA` page (`docs/app-abi.md`): result u32 at 0, op u8 at 4, record id u16 at 6,
