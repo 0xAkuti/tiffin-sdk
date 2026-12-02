@@ -400,8 +400,8 @@ impl Package {
         if self.manifest.permissions & SYSTEM_PERMS != 0 {
             return Err("asks for system permissions, which only the firmware's own apps have".into());
         }
-        if self.manifest.ram_beyond(image_span(&self.image)?).is_none() {
-            return Err("declares less RAM than its own code and data".into());
+        if self.manifest.ram_bytes() < tiffin_manifest::MIN_BEYOND {
+            return Err("declares less RAM than a page of stack and a page of heap".into());
         }
         Ok(Vec::new())
     }
@@ -462,9 +462,7 @@ mod tests {
         }
         // 0x2000_0000 .. 0x2001_1000 (17 pages) and the start page
         assert_eq!(image_span(&img), Ok(18 * RAM_PAGE));
-        // format 2: the RAM beyond the image
         assert_eq!(m.format, tiffin_manifest::FORMAT);
-        assert_eq!(m.ram_beyond(image_span(&img).unwrap()), Some(320 * 1024));
     }
 
     #[test]

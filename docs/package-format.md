@@ -36,8 +36,8 @@ host.sig signs     "tiffin.host.v1\0" || identity (32) || app_version (u32 LE) |
 }
 ```
 
-`ram` (bytes) must equal the RAM the manifest declares: beyond the app's code and data in
-manifest format 2, all of it in format 1 (Tiffin `docs/ram.md`). `format` is 3;
+`ram` (bytes) must equal the RAM the manifest declares beyond the app's code and data (manifest
+format 2; Tiffin `docs/ram.md`). `format` is 3;
 tools refuse any other, and a package without `package.sig`.
 
 `name` is the program name (`[A-Za-z0-9_-]`); `app_version` must equal the manifest's. With

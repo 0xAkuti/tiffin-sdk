@@ -418,15 +418,11 @@ fn describe(p: &Package) {
     println!("  image       {} bytes", p.image.len());
     let names = tiffin_package::perm_names(m.permissions);
     println!("  permissions {}", if names.is_empty() { "none".to_string() } else { names.join(", ") });
-    let span = tiffin_package::image_span(&p.image).unwrap_or(0);
-    match m.ram_beyond(span) {
-        Some(beyond) => println!(
-            "  ram         {} KiB for heap and stacks, besides {} KiB of code and data (read-only parts run from the store when kept)",
-            beyond / 1024,
-            span / 1024
-        ),
-        None => println!("  ram         {} KiB declared, less than its code and data", m.ram_bytes() / 1024),
-    }
+    println!(
+        "  ram         {} KiB for heap and stacks, besides {} KiB of code and data (read-only parts run from the store when kept)",
+        m.ram_bytes() / 1024,
+        tiffin_package::image_span(&p.image).unwrap_or(0) / 1024
+    );
     if let Some(c) = p.host.get("cli") {
         let names: Vec<&str> = c["commands"].as_array().into_iter().flatten().filter_map(|c| c["name"].as_str()).collect();
         println!("  commands    tiffin {} {}", c["name"].as_str().unwrap_or("?"), names.join("|"));
