@@ -64,7 +64,7 @@ id = "com.example.notes"              # unique; reverse-DNS of a name you contro
 title = "Notes"                       # the name people see (32 characters at most)
 # about = "Notes only this device can read"   # a line about it (default: description)
 permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido, storage, ledger-hid, wallet-eth
-ram = "256K"                          # the most RAM the app holds: code, data, stack, heap
+ram = "128K"                          # RAM beyond its code and data: heap and stacks
 # app-version = 7                     # default: MAJOR*1000000 + MINOR*1000 + PATCH
 
 [package.metadata.tiffin.cli]            # optional: `tiffin notes add NAME TEXT`, see below
@@ -110,12 +110,14 @@ and `tiffin install` sets up both halves:
   program, which users install themselves (tools show where to get it and never run it). Use
   this only when commands and adapters aren't enough.
 
-`ram` is how much RAM the app may hold on the device. The device starts the app only if that much
-is free, and holds the app to it: an app that needs more ends with "ran out of RAM" (`tiffin
-list`), and a kept app is started again. To choose it, run the app through its heaviest work and
-read the number in brackets in `tiffin list` (the most it held), then add a margin. An app
-without `ram` still runs, but the device can't promise it room, and `tiffin info` warns about
-it. Apps give unused heap back to the device on their own (`tiffin_app::HEAP`, feature `heap`,
+`ram` is how much RAM the app may hold on the device beyond its own code and data: its heap,
+its threads' stacks, and anything it maps. The device adds the pages of the image that need RAM
+(data and bss; all of it for an app loaded with `--ram`; a kept app's read-only code runs from
+the store), starts the app only if that much is free, and holds the app to it: an app that needs
+more ends with "ran out of RAM" (`tiffin list`), and a kept app is started again. Code growing
+doesn't eat into it. To choose it, run the app through its heaviest work and read the number in
+brackets in `tiffin list` (the most it held, code and data included), then add a margin. The
+main thread's stack is up to 128 KiB, but only the pages it touches count. Apps give unused heap back to the device on their own (`tiffin_app::HEAP`, feature `heap`,
 on by default); `tiffin_app::HEAP.trim(0)` does it right away, after a big piece of work. Tiffin
 `docs/ram.md` has the details.
 
@@ -234,8 +236,8 @@ cargo tiffin verify ~/Downloads/notes-0.2.0.tfn
 
 ## Limits
 
-- Runtime image up to 256 KB; three apps kept on a device at once (plus any number until
-  reboot), as far as their `ram` fits: a Dabao has about 850 KiB for all apps together.
+- Runtime image up to 256 KB; up to 16 apps kept on a device (1244 KiB of store), as many
+  running as their RAM fits: a Dabao has about 850 KiB for all apps together.
 - 2048-byte frames; 256-byte sealed secrets.
 - Storage on the device: records of up to 432 bytes, sealed for the app (no other app, and
   nothing reading the chip's memory without the device's key, can read or change them). The
