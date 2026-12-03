@@ -65,7 +65,7 @@ title = "Notes"                       # the name people see (32 characters at mo
 # about = "Notes only this device can read"   # a line about it (default: description)
 # developer = "Jane Doe"              # your name for people (48 characters); install screens mark
 #                                     # it as yours until an app index names your key too
-permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido, storage, ledger-hid, wallet-eth
+permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido, storage, ledger-hid, wallet-eth, wallet-nostr
 ram = "128K"                          # RAM beyond its code and data: heap and stacks
 # app-version = 7                     # default: MAJOR*1000000 + MINOR*1000 + PATCH
 
@@ -165,7 +165,7 @@ fn main() -> ! {
 | `app.wait_for_touch_or_window(ms)` | the same, but a hold (2 s) also opens a 5-minute window in which this app's waits are answered at once: `Approval::Touch`, `Opened` or `Window` (with the time left). For batches the owner starts (files, commits), never for a sign-in |
 | `app.fido_recv(ms)` / `app.fido_send(report)` | 64-byte reports on the FIDO HID interface (`fido`) |
 | `app.ledger_recv(ms)` / `app.ledger_send(report)` | 64-byte reports on the Ledger-compatible HID interface (`ledger-hid`; firmware built with `ledger-compat`) |
-| `app.wallet_node(coin)` | the BIP32 node `m/44'/coin'` of the device's BIP39 seed (key \|\| chain code), so accounts match other wallets with the same phrase (`wallet-eth`: coin 60) |
+| `app.wallet_node(coin)` | the BIP32 node `m/44'/coin'` of the device's BIP39 seed (key \|\| chain code), so accounts match other wallets with the same phrase (`wallet-eth`: coin 60; `wallet-nostr`: coin 1237) |
 | `app.serve(f)` / `listen()` + `reply()` | frames from host programs |
 
 Purposes keep uses apart: the key for `"age"` has nothing to do with the key for `"backup"`.

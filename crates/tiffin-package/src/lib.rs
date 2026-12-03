@@ -172,6 +172,7 @@ pub fn perm_help(name: &str) -> &'static str {
         "fido" => "be your FIDO security key: browsers use it to register and sign in to websites",
         "ledger-hid" => "answer wallets as a Ledger-compatible device (firmware built with ledger-compat)",
         "wallet-eth" => "the Ethereum accounts of your recovery phrase (the same as in other wallets)",
+        "wallet-nostr" => "the Nostr identity of your recovery phrase (the same as in other Nostr apps, NIP-06)",
         "host-console" => "SYSTEM: the USB console and keystrokes to the computer",
         "reset" => "SYSTEM: reset the device",
         "keystore-admin" => "SYSTEM: raw key store operations",
