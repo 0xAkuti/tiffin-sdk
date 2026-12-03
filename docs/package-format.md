@@ -97,6 +97,7 @@ A JSON file at any https URL; users add it with `tiffin index add URL`.
       "app_id": "com.example.notes",
       "developer": "<64 hex digits: the developer's ed25519 key>",
       "developer_name": "Example Inc.",
+      "developer_url": "https://github.com/example",
       "description": "Notes only this device can read",
       "source": "github:you/notes",
       "package": "notes",
@@ -110,4 +111,6 @@ A JSON file at any https URL; users add it with `tiffin index add URL`.
 `#package`), and refuses the package unless it is signed by `developer`. Two indexes that
 disagree about who develops an app make the name ambiguous; the user then installs by
 source. `developer_name` (optional, 48 characters) is the name the index gives that key: shown
-as the one who signed the app. `cargo tiffin index` writes entries from built packages.
+as the one who signed the app; `developer_url` (optional, https, 200 characters) where that name
+links to. A package can't give a link: only an index, which vouches for the key, can. `cargo
+tiffin index` writes entries from built packages.

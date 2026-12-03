@@ -222,7 +222,8 @@ Several apps in one repository: give each its own package with `[package.metadat
 
 **App indexes** make apps findable by name (`tiffin search`, `tiffin install notes`). An index is a
 JSON file anyone can host; `cargo tiffin index --source github:you/notes target/tiffin/*.tfn`
-(`--developer-name NAME` names your key in it; without it, the name your packages give)
+(`--developer-name NAME` names your key in it, else the name your packages give;
+`--developer-url https://…` links the name to your page, such as your GitHub profile)
 writes the entries, including your developer key: an index vouches for who the developer of
 each app is, and `tiffin` refuses a package signed by anyone else.
 

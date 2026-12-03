@@ -522,10 +522,14 @@ fn cmd_info(a: &[String]) -> Res<()> {
 }
 
 fn cmd_index(a: &[String]) -> Res<()> {
-    let a = parse_args(a, &["--source", "--name", "--developer-name"], &[])?;
+    let a = parse_args(a, &["--source", "--name", "--developer-name", "--developer-url"], &[])?;
     let source = a
         .get("--source")
-        .ok_or("usage: cargo tiffin index --source github:OWNER/REPO [--developer-name NAME] PKG...")?;
+        .ok_or("usage: cargo tiffin index --source github:OWNER/REPO [--developer-name NAME] [--developer-url URL] PKG...")?;
+    let url = a.get("--developer-url");
+    if url.is_some_and(|u| !u.starts_with("https://") || u.len() > 200 || u.chars().any(|c| c.is_whitespace())) {
+        return Err("--developer-url: an https:// address (200 characters at most)".into());
+    }
     let mut apps = Vec::new();
     for path in &a.pos {
         let p = read_package(path)?;
@@ -549,6 +553,10 @@ fn cmd_index(a: &[String]) -> Res<()> {
                 return Err("--developer-name: at most 48 characters".into());
             }
             e["developer_name"] = n.into();
+        }
+        // where people learn more about the developer: vouched for by the index, like the name
+        if let Some(u) = url {
+            e["developer_url"] = u.into();
         }
         apps.push(e);
     }
