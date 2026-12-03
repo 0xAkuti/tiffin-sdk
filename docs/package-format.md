@@ -58,7 +58,8 @@ the developer sets it.
 ```
 
 `title` (required, at most 32 characters) is the app's name for people; `about` (160) a line
-about it. `cli` declares its commands, `screen` its screen in the Tiffin TUI, and `adapter`
+about it; `developer` (optional, 48) the developer's name, which install screens show as the
+developer's own until an index names the key. `cli` declares its commands, `screen` its screen in the Tiffin TUI, and `adapter`
 names a built-in host integration (Tiffin `docs/app-commands.md`); all optional. Tools check
 `cli` and `screen` before they use them, and refuse a malformed one. Tools show
 `host_tool.install` and never run it.
@@ -95,6 +96,7 @@ A JSON file at any https URL; users add it with `tiffin index add URL`.
       "name": "notes",
       "app_id": "com.example.notes",
       "developer": "<64 hex digits: the developer's ed25519 key>",
+      "developer_name": "Example Inc.",
       "description": "Notes only this device can read",
       "source": "github:you/notes",
       "package": "notes",
@@ -107,4 +109,5 @@ A JSON file at any https URL; users add it with `tiffin index add URL`.
 `tiffin install notes` looks the name (or app id) up, installs from `source` (with
 `#package`), and refuses the package unless it is signed by `developer`. Two indexes that
 disagree about who develops an app make the name ambiguous; the user then installs by
-source. `cargo tiffin index` writes entries from built packages.
+source. `developer_name` (optional, 48 characters) is the name the index gives that key: shown
+as the one who signed the app. `cargo tiffin index` writes entries from built packages.

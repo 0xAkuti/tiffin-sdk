@@ -300,6 +300,12 @@ pub fn validate_host(host: &Value) -> Result<(), String> {
     title.ok_or("title: the app's name for people, such as \"Authenticator\"")?;
     short(o.get("title"), "title", 32)?;
     short(o.get("about"), "about", 160)?;
+    if let Some(d) = o.get("developer") {
+        if !d.as_str().is_some_and(|d| !d.trim().is_empty()) {
+            return Err("developer: your name for people, such as \"Jane Doe\"".into());
+        }
+        short(Some(d), "developer", 48)?;
+    }
     if let Some(a) = o.get("adapter") {
         if !a.as_str().is_some_and(|a| ADAPTERS.contains(&a)) {
             return Err(format!("adapter: one of {}", ADAPTERS.join(", ")));
@@ -363,6 +369,9 @@ mod tests {
         validate_host(&host).unwrap();
         assert!(validate_host(&json!({"title": ""})).is_err());
         assert!(validate_host(&json!({"title": "X", "adapter": "ssh"})).is_err());
+        validate_host(&json!({"title": "X", "developer": "Jane Doe"})).unwrap();
+        assert!(validate_host(&json!({"title": "X", "developer": " "})).is_err());
+        assert!(validate_host(&json!({"title": "X", "developer": "x".repeat(49)})).is_err());
     }
 
     #[test]

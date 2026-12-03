@@ -63,6 +63,8 @@ tiffin-app = { git = "https://github.com/0xAkuti/tiffin-sdk" }
 id = "com.example.notes"              # unique; reverse-DNS of a name you control
 title = "Notes"                       # the name people see (32 characters at most)
 # about = "Notes only this device can read"   # a line about it (default: description)
+# developer = "Jane Doe"              # your name for people (48 characters); install screens mark
+#                                     # it as yours until an app index names your key too
 permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido, storage, ledger-hid, wallet-eth
 ram = "128K"                          # RAM beyond its code and data: heap and stacks
 # app-version = 7                     # default: MAJOR*1000000 + MINOR*1000 + PATCH
@@ -220,6 +222,7 @@ Several apps in one repository: give each its own package with `[package.metadat
 
 **App indexes** make apps findable by name (`tiffin search`, `tiffin install notes`). An index is a
 JSON file anyone can host; `cargo tiffin index --source github:you/notes target/tiffin/*.tfn`
+(`--developer-name NAME` names your key in it; without it, the name your packages give)
 writes the entries, including your developer key: an index vouches for who the developer of
 each app is, and `tiffin` refuses a package signed by anyone else.
 

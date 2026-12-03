@@ -358,7 +358,7 @@ fn workspace() -> Res<Workspace> {
         if !about.is_empty() {
             host["about"] = about.into();
         }
-        for (key, from) in [("adapter", "adapter"), ("host_tool", "host-tool"), ("cli", "cli"), ("screen", "screen")] {
+        for (key, from) in [("developer", "developer"), ("adapter", "adapter"), ("host_tool", "host-tool"), ("cli", "cli"), ("screen", "screen")] {
             if let Some(v) = b.get(from) {
                 host[key] = v.clone();
             }
@@ -522,8 +522,10 @@ fn cmd_info(a: &[String]) -> Res<()> {
 }
 
 fn cmd_index(a: &[String]) -> Res<()> {
-    let a = parse_args(a, &["--source", "--name"], &[])?;
-    let source = a.get("--source").ok_or("usage: cargo tiffin index --source github:OWNER/REPO PKG...")?;
+    let a = parse_args(a, &["--source", "--name", "--developer-name"], &[])?;
+    let source = a
+        .get("--source")
+        .ok_or("usage: cargo tiffin index --source github:OWNER/REPO [--developer-name NAME] PKG...")?;
     let mut apps = Vec::new();
     for path in &a.pos {
         let p = read_package(path)?;
@@ -539,6 +541,14 @@ fn cmd_index(a: &[String]) -> Res<()> {
         });
         if !p.meta.homepage.is_empty() {
             e["homepage"] = p.meta.homepage.clone().into();
+        }
+        // the name people see for the developer key: the index vouches for it
+        let named = a.get("--developer-name").or_else(|| p.host["developer"].as_str());
+        if let Some(n) = named.filter(|n| !n.trim().is_empty()) {
+            if n.chars().count() > 48 {
+                return Err("--developer-name: at most 48 characters".into());
+            }
+            e["developer_name"] = n.into();
         }
         apps.push(e);
     }
