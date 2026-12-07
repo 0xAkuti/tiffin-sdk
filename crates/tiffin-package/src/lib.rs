@@ -176,6 +176,7 @@ pub fn perm_help(name: &str) -> &'static str {
         "host-console" => "SYSTEM: the USB console and keystrokes to the computer",
         "reset" => "SYSTEM: reset the device",
         "keystore-admin" => "SYSTEM: raw key store operations",
+        "io" => "SYSTEM: the BIO cores and the I/O pins",
         _ => "unknown permission",
     }
 }
@@ -282,7 +283,7 @@ impl Package {
             return Err(format!("the computer side (title, commands, screen) is {} bytes; at most {}", host_json.len(), MAX_HOST_PART - 64));
         }
         if permissions & SYSTEM_PERMS != 0 {
-            return Err("system permissions (host-console, reset, keystore-admin) are only granted to the firmware's own apps".into());
+            return Err("system permissions (host-console, reset, keystore-admin, io) are only granted to the firmware's own apps".into());
         }
         let image = runtime_image(&elf)?;
         if image.len() > MAX_IMAGE {

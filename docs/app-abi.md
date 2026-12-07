@@ -132,4 +132,4 @@ code hash, signature) is in `crates/tiffin-manifest`. The device computes the co
 it loads and starts the app only if it matches a manifest whose signature verifies.
 
 Permission bits: `keys` 1, `usb-frames` 2, `user-presence` 4; system (firmware only):
-`host-console` 0x100, `reset` 0x200, `keystore-admin` 0x400.
+`host-console` 0x100, `reset` 0x200, `keystore-admin` 0x400, `io` 0x800.
