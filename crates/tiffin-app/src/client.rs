@@ -357,3 +357,60 @@ impl App {
         }
     }
 }
+
+/// Keccak-f\[1600\] on many states at once: the device's hash engine and its CPU share the work,
+/// faster than an app alone. For apps that hash a lot; batches of 20 or more are worth the call.
+pub struct Keccak {
+    cid: Option<xous::CID>,
+    mem: xous::MemoryRange,
+    states: usize,
+}
+
+impl Keccak {
+    /// Room for `states` states (at most [`wire::MAX_KECCAK`]), in whole pages.
+    pub fn new(states: usize) -> Result<Self, xous::Error> {
+        let states = states.clamp(1, wire::MAX_KECCAK);
+        let len = (states * size_of::<[u64; 25]>()).next_multiple_of(wire::PAGE);
+        let mem = xous::map_memory(None, None, len, xous::MemoryFlags::R | xous::MemoryFlags::W)?;
+        Ok(Keccak { cid: None, mem, states })
+    }
+
+    pub fn states(&mut self) -> &mut [[u64; 25]] {
+        // safety: mapped for this many, and any bytes are lanes
+        unsafe { core::slice::from_raw_parts_mut(self.mem.as_mut_ptr() as *mut [u64; 25], self.states) }
+    }
+
+    /// Permutes the first `n` states; of each, the first `lanes` lanes are set to the result's and
+    /// the others are undefined. `false`: the firmware doesn't do this, and the states are as
+    /// they were.
+    pub fn permute(&mut self, n: usize, lanes: usize) -> bool {
+        let Some(cid) = self.connect() else { return false };
+        let n = n.min(self.states);
+        let len = (n * size_of::<[u64; 25]>()).next_multiple_of(wire::PAGE);
+        // safety: the first pages of the mapping
+        let Ok(part) = (unsafe { xous::MemoryRange::new(self.mem.as_ptr() as usize, len) }) else { return n == 0 };
+        let m = xous::Message::new_lend_mut(
+            wire::OP_KECCAK,
+            part,
+            xous::MemoryAddress::new(lanes.clamp(1, 25)),
+            xous::MemorySize::new(n),
+        );
+        matches!(xous::send_message(cid, m), Ok(xous::Result::MemoryReturned(_, Some(v))) if v.get() == n)
+    }
+
+    fn connect(&mut self) -> Option<xous::CID> {
+        if self.cid.is_none() {
+            let xns = xous_api_names::XousNames::new().ok()?;
+            self.cid = xns.request_connection(wire::KECCAK_SERVER).ok();
+        }
+        self.cid
+    }
+}
+
+impl Drop for Keccak {
+    fn drop(&mut self) {
+        // they may be secret
+        unsafe { self.mem.as_slice_mut::<u8>() }.fill(0);
+        xous::unmap_memory(self.mem).ok();
+    }
+}

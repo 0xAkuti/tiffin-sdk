@@ -7,6 +7,14 @@ pub const KEYS_SERVER: &str = "_Keystore server_";
 /// xous-names name of the USB service, which carries the router.
 pub const USB_SERVER: &str = "_Xous USB device driver_";
 
+/// xous-names name of the Keccak service, in firmware that has it.
+pub const KECCAK_SERVER: &str = "_Tiffin Keccak_";
+/// Its one opcode: as many states as the message's `valid` says are permuted in the lent memory,
+/// and the first `offset` lanes of each are the result.
+pub const OP_KECCAK: usize = 0;
+/// Most states in one request.
+pub const MAX_KECCAK: usize = 512;
+
 /// Key service opcodes (lent page, `PAGE` bytes).
 pub const OP_WHOAMI: usize = 8192;
 pub const OP_X25519_PUBLIC: usize = 8193;

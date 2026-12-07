@@ -14,6 +14,7 @@ first, so a request the service ignores is recognised.
 | --- | --- |
 | Key service | `_Keystore server_` |
 | USB router | `_Xous USB device driver_` |
+| Keccak (newer firmware) | `_Tiffin Keccak_` |
 
 Who is asking is the sender's PID, which the device maps to the identity it verified when
 it started the app (from the developer-signed manifest). No request carries credentials.
@@ -117,6 +118,16 @@ answers `err app`. A reply for a sequence number the app wasn't given is dropped
 
 The host addresses an app as `app_id` or `app_id@<identity hex prefix>`. A bare id that two
 running apps share is refused (`ambiguous`), so hosts that care pin the identity.
+
+## Keccak
+
+Keccak-f[1600] on many states at once, shared by the chip's hash engine and the CPU (about 30 µs
+each, against 45 µs for the CPU alone). Any app may use it; firmware without it hasn't the name.
+
+Opcode 0 lends whole pages that start with the states, 25 little-endian 64-bit lanes each. The
+message's `valid` is their number (at most 512) and `offset` how many lanes of each result are
+wanted (1-25; 25 if none). Each state is permuted in place: the wanted lanes are the result's and
+the others undefined. `valid` comes back as it was, or as none if the request was refused.
 
 ## Manifest and identity
 
