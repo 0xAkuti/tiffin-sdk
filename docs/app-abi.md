@@ -122,7 +122,7 @@ running apps share is refused (`ambiguous`), so hosts that care pin the identity
 ## Keccak
 
 Keccak-f[1600] on many states at once, shared by the chip's hash engine, three BIO cores and the CPU (about 20 µs
-each, against 45 µs for the CPU alone). Any app may use it; firmware without it hasn't the name.
+each, 16 in chains, against 40 µs for the CPU alone). Any app may use it; firmware without it hasn't the name.
 
 Opcode 0 lends whole pages that start with the states, 25 little-endian 64-bit lanes each. The
 message's `valid` is their number (at most 512) and `offset` how many lanes of each result are
