@@ -358,8 +358,9 @@ impl App {
     }
 }
 
-/// Keccak-f\[1600\] on many states at once: the device's hash engine and its CPU share the work,
-/// faster than an app alone. For apps that hash a lot; batches of 20 or more are worth the call.
+/// Keccak-f\[1600\] on many states, or many chains of hashes, at once: the device's hash engine, BIO cores
+/// and CPU share the work, faster than an app alone. For apps that hash a lot: a call costs about as
+/// much as five hashes, however many it is for.
 pub struct Keccak {
     cid: Option<xous::CID>,
     mem: xous::MemoryRange,
@@ -367,9 +368,9 @@ pub struct Keccak {
 }
 
 impl Keccak {
-    /// Room for `states` states (at most [`wire::MAX_KECCAK`]), in whole pages.
+    /// Room for `states` states (3 to [`wire::MAX_KECCAK`]), in whole pages.
     pub fn new(states: usize) -> Result<Self, xous::Error> {
-        let states = states.clamp(1, wire::MAX_KECCAK);
+        let states = states.clamp(3, wire::MAX_KECCAK);
         let len = (states * size_of::<[u64; 25]>()).next_multiple_of(wire::PAGE);
         let mem = xous::map_memory(None, None, len, xous::MemoryFlags::R | xous::MemoryFlags::W)?;
         Ok(Keccak { cid: None, mem, states })
@@ -393,6 +394,34 @@ impl Keccak {
             wire::OP_KECCAK,
             part,
             xous::MemoryAddress::new(lanes.clamp(1, 25)),
+            xous::MemorySize::new(n),
+        );
+        matches!(xous::send_message(cid, m), Ok(xous::Result::MemoryReturned(_, Some(v))) if v.get() == n)
+    }
+
+    /// Room for chains of hashes ([`run`](Self::run)), in the memory of [`states`](Self::states): what they have in
+    /// common, and what each has of its own.
+    ///
+    /// The first hash of a chain is of the head's first 25 lanes, its job XORed into lanes 4 to 9. A later one
+    /// is of the same, but lanes 4 to 10 are the next 7 of the head, the job is XORed into lanes 4
+    /// and 5, and the first two lanes of the last result into 6 and 7.
+    pub fn chains(&mut self) -> (&mut [u64; wire::KECCAK_HEAD], &mut [[u64; wire::KECCAK_JOB]]) {
+        let (head, jobs) = self.states().as_flattened_mut().split_at_mut(wire::KECCAK_HEAD);
+        (head.try_into().unwrap(), jobs.as_chunks_mut().0)
+    }
+
+    /// The first `n` chains, of `steps` hashes (1-4): the first two lanes of the last one's result are put into
+    /// the first two of the job. `false`: the firmware doesn't do this, and all is as it was.
+    pub fn run(&mut self, n: usize, steps: usize) -> bool {
+        let Some(cid) = self.connect() else { return false };
+        let n = n.min(self.chains().1.len()).min(wire::MAX_KECCAK_JOBS);
+        let len = ((wire::KECCAK_HEAD + n * wire::KECCAK_JOB) * size_of::<u64>()).next_multiple_of(wire::PAGE);
+        // safety: the first pages of the mapping
+        let Ok(part) = (unsafe { xous::MemoryRange::new(self.mem.as_ptr() as usize, len) }) else { return false };
+        let m = xous::Message::new_lend_mut(
+            wire::OP_KECCAK_CHAINS,
+            part,
+            xous::MemoryAddress::new(steps.clamp(1, wire::MAX_KECCAK_STEPS)),
             xous::MemorySize::new(n),
         );
         matches!(xous::send_message(cid, m), Ok(xous::Result::MemoryReturned(_, Some(v))) if v.get() == n)

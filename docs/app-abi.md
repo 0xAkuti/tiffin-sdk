@@ -129,6 +129,22 @@ message's `valid` is their number (at most 512) and `offset` how many lanes of e
 wanted (1-25; 25 if none). Each state is permuted in place: the wanted lanes are the result's and
 the others undefined. `valid` comes back as it was, or as none if the request was refused.
 
+Opcode 1 (newer firmware) does chains of hashes, each of one Keccak-256 block: a hash's result goes into the
+next one's input, and only the last comes back. The lent pages hold little-endian lanes:
+
+| Lanes | What |
+| --- | --- |
+| 0-24 | the first hash's state |
+| 25-31, 32-38, 39-45 | lanes 4 to 10 of the second, third and fourth hash's state; the rest is the first's |
+| 46-63 | not used |
+| 64 and on | 6 for each chain, its job |
+
+`valid` is the number of chains (at most 1024) and `offset` how many hashes each has (1-4). A job's lanes are
+XORed into lanes 4 to 9 of its first hash's state. In a later hash, lanes 4 and 5 get the same, and
+lanes 6 and 7 the first two of the result before. Put no secret into lanes 25-45, which the device
+keeps longer. The last result's first two lanes replace the job's
+first two; everything else stays as it was. `valid` comes back as with opcode 0.
+
 ## Manifest and identity
 
 ```
