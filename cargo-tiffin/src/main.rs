@@ -296,6 +296,8 @@ struct AppPkg {
     wallets: Vec<tiffin_package::WalletPath>,
     /// `host.json`: the app's name for people, its commands and screen.
     host: Value,
+    /// `page`: the file of its page in the web app, from the app's directory
+    page: Option<PathBuf>,
 }
 
 struct Workspace {
@@ -376,7 +378,12 @@ fn workspace() -> Res<Workspace> {
             }
         }
         tiffin_package::cli::validate_host(&host).map_err(err)?;
-        apps.push(AppPkg { package, bin: bin.clone(), meta, permissions, wallets, host });
+        let page = match b.get("page") {
+            None => None,
+            Some(Value::String(f)) => Some(Path::new(&s(&p, "manifest_path")).with_file_name("").join(f)),
+            _ => return Err(err("page: want the file of the app's page, such as \"page.html\"".into())),
+        };
+        apps.push(AppPkg { package, bin: bin.clone(), meta, permissions, wallets, host, page });
     }
     Ok(Workspace { root: PathBuf::from(s(&m, "workspace_root")), target_dir: PathBuf::from(s(&m, "target_directory")), apps })
 }
@@ -445,6 +452,9 @@ fn describe(p: &Package) {
     if let Some(a) = p.host["adapter"].as_str() {
         println!("  adapter     {a}");
     }
+    if let Some(page) = &p.page {
+        println!("  page        {} KiB (the web app shows it)", page.len().div_ceil(1024));
+    }
     for n in &names {
         println!("    {n}: {}", tiffin_package::perm_help(n));
     }
@@ -476,8 +486,12 @@ fn cmd_build(a: &[String]) -> Res<()> {
     let out_dir = a.get("--out-dir").map(PathBuf::from).unwrap_or_else(|| ws.target_dir.join("tiffin"));
     std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     for app in apps {
+        let page = match &app.page {
+            Some(f) => Some(std::fs::read(f).map_err(|e| format!("{}: page {}: {e}", app.package, f.display()))?),
+            None => None,
+        };
         let elf = compile(&ws, app, a.has("--locked"))?;
-        let p = Package::build(&key, app.meta.clone(), app.permissions, &app.wallets, elf, app.host.clone())
+        let p = Package::build(&key, app.meta.clone(), app.permissions, &app.wallets, elf, app.host.clone(), page)
             .map_err(|e| format!("{}: {e}", app.package))?;
         p.check().map_err(|e| format!("{}: self-check failed: {e}", app.package))?;
         let out = out_dir.join(format!("{}-{}.tfn", app.bin, app.meta.version));

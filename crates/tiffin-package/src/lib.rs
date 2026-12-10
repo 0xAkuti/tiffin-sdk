@@ -11,9 +11,10 @@
 //! | `host.json` | the computer side ([`cli::validate_host`]): the app's name for people, its commands and screen |
 //! | `host.sig` | the developer's signature over `host.json` for this app and version ([`host_message`]) |
 //! | `package.sig` | the developer's ed25519 signature over all six ([`package_message`]) |
+//! | `page.html` | optional: the app's own page in the web app; `host.json` `page` gives its SHA-512 |
 //!
 //! The device trusts only the manifest. The package signature makes the rest the developer's
-//! word too. The device keeps `host.sig` and `host.json` with an installed app, so any computer
+//! word too, `page.html` through the hash `host.json` gives. The device keeps `host.sig` and `host.json` with an installed app, so any computer
 //! can set itself up from the device and check them against the manifest's developer key.
 
 pub mod cli;
@@ -37,6 +38,8 @@ const PACKAGE_DOMAIN: &[u8] = b"tiffin.package.v3\0";
 const HOST_DOMAIN: &[u8] = b"tiffin.host.v1\0";
 /// Largest host part the device keeps with an app (`host.sig` and `host.json`).
 pub const MAX_HOST_PART: usize = 8192;
+/// Largest `page.html`.
+pub const MAX_PAGE: usize = 512 * 1024;
 /// Permissions only a firmware bundle grants; `cargo tiffin build` refuses them.
 pub const SYSTEM_PERMS: u32 = 0xff00;
 
@@ -341,6 +344,15 @@ pub fn package_message(meta_json: &[u8], manifest: &[u8], image: &[u8], elf: &[u
     m
 }
 
+/// Whether `page` can be an app's page: UTF-8 HTML of at most [`MAX_PAGE`] bytes.
+pub fn check_page(page: &[u8]) -> Result<(), String> {
+    if page.is_empty() || page.len() > MAX_PAGE {
+        return Err(format!("the page is {} bytes; want 1 to {MAX_PAGE}", page.len()));
+    }
+    core::str::from_utf8(page).map_err(|_| "the page is not UTF-8 text".to_string())?;
+    Ok(())
+}
+
 /// The message `host.sig` signs: the host part belongs to this app (identity) and version.
 pub fn host_message(identity: &[u8; 32], app_version: u32, host_json: &[u8]) -> Vec<u8> {
     let mut m = HOST_DOMAIN.to_vec();
@@ -391,21 +403,36 @@ pub struct Package {
     pub host_json: Vec<u8>,
     pub host_sig: [u8; 64],
     pub signature: [u8; 64],
+    /// `page.html`, the app's page in the web app
+    pub page: Option<Vec<u8>>,
+}
+
+/// `host.json` `page`: what names `page` (its SHA-512 and length).
+pub fn page_entry(page: &[u8]) -> serde_json::Value {
+    serde_json::json!({ "sha512": hex(&Sha512::digest(page)), "bytes": page.len() })
 }
 
 impl Package {
     /// Builds and signs a package from an app ELF and its computer side (`host`, `host.json`).
-    /// `wallets`: the wallet paths it declares.
+    /// `wallets`: the wallet paths it declares; `page`: its page in the web app (HTML).
     pub fn build(
         key: &SigningKey,
         mut meta: Meta,
         permissions: u32,
         wallets: &[WalletPath],
         elf: Vec<u8>,
-        host: serde_json::Value,
+        mut host: serde_json::Value,
+        page: Option<Vec<u8>>,
     ) -> Result<Self, String> {
         if !valid_name(&meta.name) {
             return Err(format!("program name {:?}: want [A-Za-z0-9_-]", meta.name));
+        }
+        if host.get("page").is_some() {
+            return Err("host: page is set from the page file".into());
+        }
+        if let Some(p) = &page {
+            check_page(p)?;
+            host["page"] = page_entry(p);
         }
         cli::validate_host(&host).map_err(|e| format!("[package.metadata.tiffin] {e}"))?;
         let host_json = serde_json::to_vec(&host).map_err(|e| e.to_string())?;
@@ -429,7 +456,7 @@ impl Package {
         let manifest_bytes = manifest.to_bytes().to_vec();
         let host_sig = key.sign(&host_message(&manifest.identity::<Sha512>(), manifest.app_version, &host_json)).to_bytes();
         let sig = key.sign(&package_message(&meta_json, &manifest_bytes, &image, &elf, &host_json, &host_sig)).to_bytes();
-        Ok(Package { meta, meta_json, manifest, manifest_bytes, image, elf, host, host_json, host_sig, signature: sig })
+        Ok(Package { meta, meta_json, manifest, manifest_bytes, image, elf, host, host_json, host_sig, signature: sig, page })
     }
 
     /// What the device keeps with the installed app: `host.sig` then `host.json`.
@@ -447,7 +474,7 @@ impl Package {
                 .compression_method(zip::CompressionMethod::Deflated)
                 .last_modified_time(zip::DateTime::default())
                 .unix_permissions(0o644);
-            let files: [(&str, &[u8]); 7] = [
+            let mut files: Vec<(&str, &[u8])> = vec![
                 ("tiffin-package.json", &self.meta_json),
                 ("manifest.bin", &self.manifest_bytes),
                 ("app.img", &self.image),
@@ -456,6 +483,9 @@ impl Package {
                 ("host.sig", &self.host_sig),
                 ("package.sig", &self.signature),
             ];
+            if let Some(p) = &self.page {
+                files.push(("page.html", p));
+            }
             for (name, data) in files {
                 z.start_file(name, opts).map_err(|e| e.to_string())?;
                 z.write_all(data).map_err(|e| e.to_string())?;
@@ -490,8 +520,9 @@ impl Package {
         let signature = sig64(need(read("package.sig")?, "package.sig")?, "package.sig")?;
         let meta: Meta = serde_json::from_slice(&meta_json).map_err(|e| format!("tiffin-package.json: {e}"))?;
         let host = serde_json::from_slice(&host_json).map_err(|e| format!("host.json: {e}"))?;
+        let page = read("page.html")?;
         let manifest = Manifest::parse(&manifest_bytes).map_err(|e| format!("manifest.bin: {e:?}"))?;
-        Ok(Package { meta, meta_json, manifest, manifest_bytes, image, elf, host, host_json, host_sig, signature })
+        Ok(Package { meta, meta_json, manifest, manifest_bytes, image, elf, host, host_json, host_sig, signature, page })
     }
 
     pub fn app_id(&self) -> &str { core::str::from_utf8(self.manifest.app_id()).unwrap_or("?") }
@@ -530,6 +561,17 @@ impl Package {
         if self.host_json.len() + 64 > MAX_HOST_PART {
             return Err("host.json is too large".into());
         }
+        match (&self.page, self.host.get("page")) {
+            (None, None) => {}
+            (Some(p), Some(named)) => {
+                check_page(p)?;
+                if *named != page_entry(p) {
+                    return Err("page.html is not the page host.json names".into());
+                }
+            }
+            (None, Some(_)) => return Err("host.json names a page, but there is no page.html".into()),
+            (Some(_), None) => return Err("page.html, but host.json names no page".into()),
+        }
         if self.manifest.permissions & SYSTEM_PERMS != 0 {
             return Err("asks for system permissions, which only the firmware's own apps have".into());
         }
@@ -556,6 +598,30 @@ pub fn read_key_hex(text: &str) -> Result<SigningKey, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pages() {
+        assert!(check_page(b"<!doctype html><p>hi").is_ok());
+        assert!(check_page(b"").is_err());
+        assert!(check_page(&[0xff, 0xfe]).is_err());
+        assert!(check_page(&vec![b' '; MAX_PAGE]).is_ok());
+        assert!(check_page(&vec![b' '; MAX_PAGE + 1]).is_err());
+        let e = page_entry(b"abc");
+        assert_eq!(e["bytes"], 3);
+        assert!(e["sha512"].as_str().unwrap().starts_with("ddaf35a193617aba"));
+        let host = serde_json::json!({ "title": "Dice", "page": e });
+        cli::validate_host(&host).unwrap();
+        for bad in [
+            serde_json::json!({ "sha512": "00", "bytes": 3 }),
+            serde_json::json!({ "sha512": "A".repeat(128), "bytes": 3 }),
+            serde_json::json!({ "sha512": "a".repeat(128), "bytes": 0 }),
+            serde_json::json!({ "sha512": "a".repeat(128), "bytes": MAX_PAGE + 1 }),
+            serde_json::json!({ "sha512": "a".repeat(128), "bytes": 3, "url": "https://x" }),
+            serde_json::json!("page.html"),
+        ] {
+            assert!(cli::validate_host(&serde_json::json!({ "title": "Dice", "page": bad })).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn versions() {
