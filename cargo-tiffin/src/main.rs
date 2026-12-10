@@ -292,6 +292,8 @@ struct AppPkg {
     bin: String,
     meta: Meta,
     permissions: u32,
+    /// `wallets`: wallet paths beyond the wallet permissions (`m/84'/0'`, ...)
+    wallets: Vec<tiffin_package::WalletPath>,
     /// `host.json`: the app's name for people, its commands and screen.
     host: Value,
 }
@@ -331,6 +333,16 @@ fn workspace() -> Res<Workspace> {
             _ => return Err(err("permissions: want a list of names".into())),
         };
         let permissions = tiffin_package::parse_perms(&perms).map_err(err)?;
+        let wallets = match b.get("wallets") {
+            Some(Value::Array(a)) => a
+                .iter()
+                .map(|v| tiffin_package::parse_wallet_path(v.as_str().unwrap_or("?")))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(err)?,
+            None => Vec::new(),
+            _ => return Err(err("wallets: want a list of paths such as \"m/84'/0'\"".into())),
+        };
+        tiffin_package::resolve_wallets(permissions, &wallets).map_err(err)?;
         let ram = match b.get("ram") {
             Some(Value::String(r)) => tiffin_package::parse_ram(r).map_err(err)?,
             _ => return Err(err("needs ram = \"128K\": the RAM the app holds beyond its code and data (heap, stacks; tiffin list shows it)".into())),
@@ -364,7 +376,7 @@ fn workspace() -> Res<Workspace> {
             }
         }
         tiffin_package::cli::validate_host(&host).map_err(err)?;
-        apps.push(AppPkg { package, bin: bin.clone(), meta, permissions, host });
+        apps.push(AppPkg { package, bin: bin.clone(), meta, permissions, wallets, host });
     }
     Ok(Workspace { root: PathBuf::from(s(&m, "workspace_root")), target_dir: PathBuf::from(s(&m, "target_directory")), apps })
 }
@@ -433,8 +445,13 @@ fn describe(p: &Package) {
     if let Some(a) = p.host["adapter"].as_str() {
         println!("  adapter     {a}");
     }
-    for n in names {
+    // wallet permissions are shown as the paths they give, below
+    for n in names.iter().filter(|n| !n.starts_with("wallet-")) {
         println!("    {n}: {}", tiffin_package::perm_help(n));
+    }
+    for w in m.wallets() {
+        let (title, line) = tiffin_package::wallet_help(&w);
+        println!("  wallet      {} {title}: {line}", tiffin_package::wallet_path_string(&w));
     }
     if let Some(h) = p.host.get("host_tool") {
         println!("  host tool   {} {}", h["name"].as_str().unwrap_or("?"), h["install"].as_str().unwrap_or(""));
@@ -461,7 +478,7 @@ fn cmd_build(a: &[String]) -> Res<()> {
     std::fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
     for app in apps {
         let elf = compile(&ws, app, a.has("--locked"))?;
-        let p = Package::build(&key, app.meta.clone(), app.permissions, elf, app.host.clone())
+        let p = Package::build(&key, app.meta.clone(), app.permissions, &app.wallets, elf, app.host.clone())
             .map_err(|e| format!("{}: {e}", app.package))?;
         p.check().map_err(|e| format!("{}: self-check failed: {e}", app.package))?;
         let out = out_dir.join(format!("{}-{}.tfn", app.bin, app.meta.version));
