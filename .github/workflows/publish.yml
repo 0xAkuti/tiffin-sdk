@@ -1,0 +1,28 @@
+# Publishes the SDK's crates to crates.io when a tag like v0.1.0 is pushed: tiffin-manifest,
+# tiffin-dlmalloc, tiffin-app, tiffin-package and cargo-tiffin, in the order cargo works out.
+#
+# crates.io trusts this workflow (trusted publishing: repository 0xAkuti/tiffin-sdk, workflow
+# publish.yml, environment crates-io), so no token is stored. Trusted publishing only covers
+# crates that already exist: until then, the repository secret CARGO_REGISTRY_TOKEN is used.
+name: publish
+on:
+  push:
+    tags: ["v*"]
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: { name: crates-io, url: https://crates.io/crates/cargo-tiffin }
+    permissions: { id-token: write, contents: read }
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag names the workspace's version
+        run: |
+          grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml || { echo "Cargo.toml isn't ${GITHUB_REF_NAME#v}"; exit 1; }
+      - run: cargo test --workspace --locked
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+        continue-on-error: true
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --workspace --locked
