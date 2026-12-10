@@ -69,6 +69,7 @@ permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido, s
 # wallets = ["m/84'/0'", "ed25519:m/44'/501'"]  # wallet paths of the recovery phrase (see below), up to 8
 ram = "128K"                          # RAM beyond its code and data: heap and stacks
 # app-version = 7                     # default: MAJOR*1000000 + MINOR*1000 + PATCH
+# page = "page.html"                  # its own page in Tiffin's web app (see below)
 
 [package.metadata.tiffin.cli]            # optional: `tiffin notes add NAME TEXT`, see below
 name = "notes"
@@ -231,6 +232,32 @@ answer = dev.request("com.example.notes", b"\x01" + b"buy milk")
 
 Other languages: the frame format and the USB interface are in Tiffin `docs/usb-router.md`
 (64-byte HID reports on the interface with usage page 0xFF42).
+
+## A page in the web app
+
+An app can bring its own page for Tiffin's web app: one HTML file, named by `page` in
+`[package.metadata.tiffin]`. The web app shows it in a sandboxed frame, and the page talks to
+your app, and only your app, through `window.tiffin`:
+
+```html
+<button class="btn primary" id="hello">Say hello</button>
+<p id="out" class="muted"></p>
+<script>
+  document.getElementById("hello").onclick = async () => {
+    const r = await tiffin.request(Uint8Array.of(1));             // what your app's handler gets
+    document.getElementById("out").textContent = new TextDecoder().decode(r);
+  };
+  // await tiffin.request(bytes, { touch: "Show GitHub" })   Tiffin shows "Touch PB1" meanwhile
+  // await tiffin.copy(text)                                 to the clipboard
+  // tiffin.app                                               {id, identity, title, version, unlocked}
+</script>
+```
+
+Tiffin's styles come with it (`btn`, `card`, `group`/`row`, `badge`, `callout`, `field`, `seg`, and
+the colour variables), so a page looks like the rest of the app, light and dark. The page loads
+nothing from the network: put scripts, styles and images (as `data:` URLs) in the one file, up to
+512 KiB. It has no storage; keep data on the device. Everything a page can and can't do is in
+Tiffin `docs/app-pages.md`; tiffin-apps `apps/dice/page.html` is a short, complete one.
 
 ## Release
 

@@ -2,7 +2,7 @@
 
 ## `.tfn`
 
-A zip with seven files:
+A zip with seven files, and maybe an eighth:
 
 | File | Content |
 | --- | --- |
@@ -13,6 +13,7 @@ A zip with seven files:
 | `host.json` | the app's computer side (below) |
 | `host.sig` | 64-byte ed25519 signature by the developer key over `host.json` (below) |
 | `package.sig` | 64-byte ed25519 signature by the manifest's developer key |
+| `page.html` | optional: the app's own page in Tiffin's web app (below) |
 
 ```
 package.sig signs  "tiffin.package.v3\0" || SHA-512(tiffin-package.json) || SHA-512(manifest.bin)
@@ -53,7 +54,8 @@ the developer sets it.
   "cli": {"name": "notes", "commands": [...]},
   "screen": {"list": "list", "key": "name", "columns": [...], "add": "add", "actions": [...]},
   "adapter": "browser",
-  "host_tool": {"name": "notes-cli", "install": "pipx install notes-cli", "url": "https://example.com/notes"}
+  "host_tool": {"name": "notes-cli", "install": "pipx install notes-cli", "url": "https://example.com/notes"},
+  "page": {"sha512": "<128 hex digits>", "bytes": 10177}
 }
 ```
 
@@ -64,6 +66,12 @@ names a built-in host integration (Tiffin `docs/app-commands.md`); all optional.
 `cli` and `screen` before they use them, and refuse a malformed one. Tools show
 `host_tool.install` and never run it.
 
+`page` names `page.html` by its SHA-512 (lowercase hex) and length; `cargo tiffin build` writes
+it. `page.html` is UTF-8 HTML of at most 512 KiB, and is the developer's through this hash
+(`package.sig` and `host.sig` both cover `host.json`). A package with `page.html` and no `page`,
+or the other way round, or whose `page.html` doesn't match, is refused. Tools that don't know
+pages ignore both. Tiffin `docs/app-pages.md` says what a page can do.
+
 `host.sig` is separate from `package.sig` because the device keeps `host.sig ‖ host.json` with
 an installed app (8 KiB at most, Tiffin `docs/app-store.md`), without the rest of the package:
 a computer that reads it from the device checks it with the developer key and identity the
@@ -71,8 +79,8 @@ device's store holds, and the `app_version` running.
 
 An installer checks, in order: the manifest signature; that `app.img`'s code hash is the
 manifest's; the package signature (so the metadata and ELF are the developer's too); that
-the metadata's `app_id`, `app_version` and `ram` match the manifest; `host.sig`; and `host.json`
-(title, commands, screen). The
+the metadata's `app_id`, `app_version` and `ram` match the manifest; `host.sig`; `host.json`
+(title, commands, screen); and `page.html` against `page`. The
 device checks the manifest and the code hash again itself.
 
 The zip has fixed timestamps and file order, so the same build gives the same file.
