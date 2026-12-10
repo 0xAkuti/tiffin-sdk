@@ -1,6 +1,6 @@
 //! Tiffin app manifests: the format of the `TfnA` tag in a detached-app image, the message a
 //! developer signs, the code hash and the app identity. Specification: `docs/app-identity.md`
-//! in the Tiffin repository; this crate is a copy of xous-core `libs/tiffin-manifest`.
+//! in the Tiffin repository. The device firmware (xous-core) uses this crate too.
 //!
 //! Shared by the loader (which verifies manifests at boot) and the host tools (which build
 //! and sign them), so both compute exactly the same bytes. Signature checking is left to the
