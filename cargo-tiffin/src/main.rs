@@ -292,7 +292,7 @@ struct AppPkg {
     bin: String,
     meta: Meta,
     permissions: u32,
-    /// `wallets`: wallet paths beyond the wallet permissions (`m/84'/0'`, ...)
+    /// `wallets`: the wallet paths it may use (`m/84'/0'`, `ed25519:m/44'/501'`, ...)
     wallets: Vec<tiffin_package::WalletPath>,
     /// `host.json`: the app's name for people, its commands and screen.
     host: Value,
@@ -340,9 +340,9 @@ fn workspace() -> Res<Workspace> {
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(err)?,
             None => Vec::new(),
-            _ => return Err(err("wallets: want a list of paths such as \"m/84'/0'\"".into())),
+            _ => return Err(err("wallets: want a list of paths such as \"m/84'/0'\" or \"ed25519:m/44'/501'\"".into())),
         };
-        tiffin_package::resolve_wallets(permissions, &wallets).map_err(err)?;
+        tiffin_package::check_wallets(&wallets).map_err(err)?;
         let ram = match b.get("ram") {
             Some(Value::String(r)) => tiffin_package::parse_ram(r).map_err(err)?,
             _ => return Err(err("needs ram = \"128K\": the RAM the app holds beyond its code and data (heap, stacks; tiffin list shows it)".into())),
@@ -445,8 +445,7 @@ fn describe(p: &Package) {
     if let Some(a) = p.host["adapter"].as_str() {
         println!("  adapter     {a}");
     }
-    // wallet permissions are shown as the paths they give, below
-    for n in names.iter().filter(|n| !n.starts_with("wallet-")) {
+    for n in &names {
         println!("    {n}: {}", tiffin_package::perm_help(n));
     }
     for w in m.wallets() {

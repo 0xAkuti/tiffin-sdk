@@ -5,7 +5,7 @@
 //! | File | What |
 //! | --- | --- |
 //! | `tiffin-package.json` | [`Meta`]: name, app id, version, description, RAM |
-//! | `manifest.bin` | the developer-signed manifest (app id, version, permissions, RAM, code hash; 240 bytes, or 288 with wallet paths) |
+//! | `manifest.bin` | the developer-signed manifest (app id, version, permissions, RAM, code hash, wallet paths; 464 bytes) |
 //! | `app.img` | the runtime image the device loads (`"TFNI"`, entry, sections, data) |
 //! | `app.elf` | the ELF |
 //! | `host.json` | the computer side ([`cli::validate_host`]): the app's name for people, its commands and screen |
@@ -25,7 +25,7 @@ use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
 
-pub use tiffin_manifest::{perm, wallet, Manifest, WalletPath, RAM_PAGE};
+pub use tiffin_manifest::{perm, wallet, Curve, Manifest, WalletPath, RAM_PAGE};
 
 /// Magic of a runtime image.
 pub const IMAGE_MAGIC: &[u8; 4] = b"TFNI";
@@ -171,8 +171,6 @@ pub fn perm_help(name: &str) -> &'static str {
         "storage" => "keep its own data on the device (sealed: only it can read it)",
         "fido" => "be your FIDO security key: browsers use it to register and sign in to websites",
         "ledger-hid" => "answer wallets as a Ledger-compatible device (firmware built with ledger-compat)",
-        "wallet-eth" => "the Ethereum accounts of your recovery phrase (the same as in other wallets)",
-        "wallet-nostr" => "the Nostr identity of your recovery phrase (the same as in other Nostr apps, NIP-06)",
         "host-console" => "SYSTEM: the USB console and keystrokes to the computer",
         "reset" => "SYSTEM: reset the device",
         "keystore-admin" => "SYSTEM: raw key store operations",
@@ -181,16 +179,23 @@ pub fn perm_help(name: &str) -> &'static str {
     }
 }
 
-/// A wallet path as people write it: `m/84'/0'` or `m/44'/60'/0'` (`h` for `'` too), every step
-/// hardened (`tiffin_manifest::wallet`).
+/// A wallet path as people write it: `m/84'/0'` (secp256k1), `ed25519:m/44'/501'` or
+/// `nist256p1:m/44'/888'/0'` (`h` for `'` too), 2 to 6 steps, every one hardened
+/// (`tiffin_manifest::wallet`).
 pub fn parse_wallet_path(text: &str) -> Result<WalletPath, String> {
     let bad = || {
         format!(
-            "wallet path {text:?}: want m/purpose'/coin' or m/purpose'/coin'/account', every step hardened, purpose one of {:?}",
-            wallet::PURPOSES
+            "wallet path {text:?}: want [curve:]m/a'/b'[/...], {} to {} steps, every one hardened; curve secp256k1 (the default), ed25519 or nist256p1",
+            wallet::MIN_DEPTH,
+            wallet::MAX_DEPTH
         )
     };
-    let rest = text.trim().strip_prefix("m/").ok_or_else(bad)?;
+    let text = text.trim();
+    let (curve, path) = match text.split_once(':') {
+        Some((c, p)) => (Curve::from_name(c).ok_or_else(bad)?, p),
+        None => (Curve::Secp256k1, text),
+    };
+    let rest = path.strip_prefix("m/").ok_or_else(bad)?;
     let mut ix = Vec::new();
     for part in rest.split('/') {
         let n = part.strip_suffix('\'').or_else(|| part.strip_suffix('h')).ok_or_else(bad)?;
@@ -199,90 +204,91 @@ pub fn parse_wallet_path(text: &str) -> Result<WalletPath, String> {
         }
         ix.push(n.parse::<u32>().map_err(|_| bad())?);
     }
-    match ix[..] {
-        [p, c] => WalletPath::new(p, c, None),
-        [p, c, a] => WalletPath::new(p, c, Some(a)),
-        _ => return Err(bad()),
-    }
-    .map_err(|_| bad())
+    WalletPath::new(curve, &ix).map_err(|_| bad())
 }
 
-/// `m/84'/0'`.
+/// `m/84'/0'`, `ed25519:m/44'/501'`: the curve unless it is secp256k1, then the path.
 pub fn wallet_path_string(w: &WalletPath) -> String {
-    let (ix, n) = w.indexes();
-    let parts: Vec<String> = ix[..n].iter().map(|i| format!("{i}'")).collect();
-    format!("m/{}", parts.join("/"))
+    let parts: Vec<String> = w.indexes().iter().map(|i| format!("{i}'")).collect();
+    let curve = if w.curve == Curve::Secp256k1 { String::new() } else { format!("{}:", w.curve.name()) };
+    format!("{curve}m/{}", parts.join("/"))
 }
 
-/// SLIP-44 coin types whose wallets derive keys with BIP32 on secp256k1, as a wallet path does:
-/// (coin, name, what an app gets: accounts or an identity). Other coins' wallets (Solana,
-/// Cardano, Polkadot, ...) use other schemes, so a path for them doesn't give their keys; they
-/// show as unknown. The CLI (`tiffinlib.py`) and the web app (`manifest.ts`) have the same list.
-pub const COINS: &[(u32, &str, &str)] = &[
-    (0, "Bitcoin", "accounts"),
-    (1, "Test network", "accounts"),
-    (2, "Litecoin", "accounts"),
-    (3, "Dogecoin", "accounts"),
-    (5, "Dash", "accounts"),
-    (60, "Ethereum", "accounts"),
-    (61, "Ethereum Classic", "accounts"),
-    (118, "Cosmos", "accounts"),
-    (133, "Zcash", "accounts"),
-    (144, "XRP", "accounts"),
-    (145, "Bitcoin Cash", "accounts"),
-    (195, "Tron", "accounts"),
-    (1237, "Nostr", "identity"),
-];
+/// The names install screens give wallet paths: purposes and the coins below them, per curve.
+/// The CLI (`tiffinlib.py`) and the web app (`manifest.ts`) read the same file.
+pub const WALLET_NAMES: &str = include_str!("wallet-paths.json");
+
+#[derive(Deserialize)]
+struct Names {
+    purposes: Vec<PurposeName>,
+    coins: Vec<CoinName>,
+}
+
+#[derive(Deserialize)]
+struct PurposeName {
+    purpose: u32,
+    #[serde(default)]
+    coins: bool,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    noun: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    line: String,
+}
+
+#[derive(Deserialize)]
+struct CoinName {
+    curve: String,
+    coin: u32,
+    name: String,
+    #[serde(default)]
+    noun: String,
+    #[serde(default)]
+    note: String,
+}
 
 /// What a wallet path gives an app, for people deciding whether to install it: a title such as
-/// "Bitcoin accounts" and a line under it.
+/// "Bitcoin accounts" and a line under it. Names come from [`WALLET_NAMES`]; a path it doesn't
+/// know is "Keys at ..." or "Coin N keys".
 pub fn wallet_help(w: &WalletPath) -> (String, String) {
-    let known = COINS.iter().find(|(c, ..)| *c == w.coin);
-    let (name, noun) = known.map(|(_, n, k)| (n.to_string(), *k)).unwrap_or((format!("Coin {}", w.coin), "keys"));
-    let kind = match w.purpose {
-        48 => " (multisig)",
-        49 => " (nested SegWit)",
-        84 => " (SegWit)",
-        86 => " (Taproot)",
-        _ => "",
+    let names: Names = serde_json::from_str(WALLET_NAMES).expect("wallet-paths.json parses");
+    let ix = w.indexes();
+    let Some(p) = names.purposes.iter().find(|p| p.purpose == ix[0]) else {
+        return (format!("Keys at {}", wallet_path_string(w)), "Uses keys of your recovery phrase at a path Tiffin doesn't know".into());
     };
-    let whole = match (w.coin, known) {
-        (60, _) => ", on every EVM chain",
-        (1, _) => ", on every coin's test network",
-        (_, None) => ", a coin type Tiffin doesn't know",
-        _ => "",
+    if !p.coins {
+        return (p.title.clone(), p.line.clone());
+    }
+    let coin = names.coins.iter().find(|c| c.curve == w.curve.name() && c.coin == ix[1]);
+    let (name, noun, note) = match coin {
+        Some(c) => {
+            let noun = [&c.noun, &p.noun].into_iter().find(|n| !n.is_empty()).map_or("accounts", |n| n.as_str());
+            let note = if c.note.is_empty() { String::new() } else { format!(", {}", c.note) };
+            (c.name.clone(), noun.to_string(), note)
+        }
+        None => {
+            let curve = if w.curve == Curve::Secp256k1 { String::new() } else { format!(" ({})", w.curve.name()) };
+            (format!("Coin {}", ix[1]), "keys".to_string(), format!(", a coin Tiffin doesn't know{curve}"))
+        }
     };
-    match w.account {
-        None => (format!("{name} {noun}"), format!("Uses the {name} {noun}{kind} of your recovery phrase{whole}")),
-        Some(a) => (
-            format!("{name} account {a}"),
-            format!("Uses {name} account {a}{kind} of your recovery phrase{whole}"),
-        ),
+    let kind = if p.kind.is_empty() { String::new() } else { format!(" ({})", p.kind) };
+    match ix.get(2) {
+        None => (format!("{name} {noun}"), format!("Uses the {name} {noun}{kind} of your recovery phrase{note}")),
+        Some(a) => (format!("{name} account {a}"), format!("Uses {name} account {a}{kind} of your recovery phrase{note}")),
     }
 }
 
-/// The manifest's permissions and wallet paths for an app that asks for `permissions` and
-/// declares `declared` paths. Without declared paths the wallet permissions stay format 2's bits
-/// (`wallet-eth`, `wallet-nostr`: any firmware takes them); with some, those permissions become
-/// paths too (`m/44'/60'`, `m/44'/1237'`) and the manifest is format 3.
-pub fn resolve_wallets(permissions: u32, declared: &[WalletPath]) -> Result<(u32, Vec<WalletPath>), String> {
-    if declared.is_empty() {
-        return Ok((permissions, Vec::new()));
-    }
-    let mut paths: Vec<WalletPath> = perm::WALLETS
-        .iter()
-        .filter(|(bit, _)| permissions & bit != 0)
-        .map(|&(_, coin)| WalletPath::new(44, coin, None).expect("a valid path"))
-        .collect();
-    paths.extend_from_slice(declared);
+/// Checks the wallet paths an app declares: at most [`wallet::SLOTS`], none another or below it.
+pub fn check_wallets(paths: &[WalletPath]) -> Result<(), String> {
     if paths.len() > wallet::SLOTS {
-        return Err(format!("{} wallet paths (wallet permissions included); at most {}", paths.len(), wallet::SLOTS));
+        return Err(format!("{} wallet paths; at most {}", paths.len(), wallet::SLOTS));
     }
     for (i, a) in paths.iter().enumerate() {
         for b in &paths[i + 1..] {
-            let (bi, bn) = b.indexes();
-            let (ai, an) = a.indexes();
-            if a.covers(&bi[..bn]) || b.covers(&ai[..an]) {
+            if a.covers(b.curve, b.indexes()) || b.covers(a.curve, a.indexes()) {
                 return Err(format!(
                     "wallet paths {} and {} overlap: name the one above only",
                     wallet_path_string(a),
@@ -291,8 +297,7 @@ pub fn resolve_wallets(permissions: u32, declared: &[WalletPath]) -> Result<(u32
             }
         }
     }
-    let legacy = perm::WALLETS.iter().fold(0, |m, (bit, _)| m | bit);
-    Ok((permissions & !legacy, paths))
+    Ok(())
 }
 
 /// `tiffin-package.json`.
@@ -353,7 +358,7 @@ pub fn manifest_signature_ok(m: &Manifest) -> bool {
 }
 
 /// Signs a manifest for this code with `key`; `ram`: the most RAM the app holds, in bytes;
-/// `wallets`: its wallet paths (format 3), none for format 2.
+/// `wallets`: its wallet paths.
 pub fn sign_manifest(
     key: &SigningKey,
     app_id: &str,
@@ -368,9 +373,7 @@ pub fn sign_manifest(
     }
     let mut m = Manifest::new(app_id.as_bytes(), app_version, permissions, ram, key.verifying_key().to_bytes(), code_hash)
         .map_err(|e| format!("manifest: {e:?}"))?;
-    if !wallets.is_empty() {
-        m = m.with_wallets(wallets).map_err(|e| format!("manifest: wallet paths: {e:?}"))?;
-    }
+    m = m.with_wallets(wallets).map_err(|e| format!("manifest: wallet paths: {e:?}"))?;
     let (msg, n) = m.signed_message();
     m.signature = key.sign(&msg[..n]).to_bytes();
     Ok(m)
@@ -392,7 +395,7 @@ pub struct Package {
 
 impl Package {
     /// Builds and signs a package from an app ELF and its computer side (`host`, `host.json`).
-    /// `wallets`: the wallet paths it declares ([`resolve_wallets`] adds its wallet permissions).
+    /// `wallets`: the wallet paths it declares.
     pub fn build(
         key: &SigningKey,
         mut meta: Meta,
@@ -419,8 +422,8 @@ impl Package {
         if meta.ram < tiffin_manifest::MIN_BEYOND {
             return Err(format!("ram = {} KiB: an app needs at least {} KiB for its stack and heap", meta.ram / 1024, tiffin_manifest::MIN_BEYOND / 1024));
         }
-        let (permissions, wallets) = resolve_wallets(permissions, wallets)?;
-        let manifest = sign_manifest(key, &meta.app_id, meta.app_version, permissions, &wallets, meta.ram, image_code_hash(&image)?)?;
+        check_wallets(wallets)?;
+        let manifest = sign_manifest(key, &meta.app_id, meta.app_version, permissions, wallets, meta.ram, image_code_hash(&image)?)?;
         meta.format = FORMAT;
         let meta_json = serde_json::to_vec_pretty(&meta).map_err(|e| e.to_string())?;
         let manifest_bytes = manifest.to_bytes().to_vec();
@@ -567,40 +570,62 @@ mod tests {
         assert!(app_version("2.0.0") > app_version("1.999.999"));
     }
 
+    fn k1(p: &[u32]) -> WalletPath { WalletPath::new(Curve::Secp256k1, p).unwrap() }
+
     #[test]
     fn wallet_paths() {
         let p = parse_wallet_path("m/84'/0'").unwrap();
-        assert_eq!(p, WalletPath::new(84, 0, None).unwrap());
-        assert_eq!(parse_wallet_path("m/44h/60h/3h").unwrap(), WalletPath::new(44, 60, Some(3)).unwrap());
-        assert_eq!(wallet_path_string(&WalletPath::new(44, 60, Some(3)).unwrap()), "m/44'/60'/3'");
-        for bad in ["m/84'", "m/84'/0", "84'/0'", "m/45'/0'", "m/84'/0'/0'/0'", "m/84'/01'", "m/84'/2147483648'", "m/84'/-1'", "m/'/0'", "m"] {
+        assert_eq!(p, k1(&[84, 0]));
+        assert_eq!(parse_wallet_path("m/44h/60h/3h").unwrap(), k1(&[44, 60, 3]));
+        assert_eq!(parse_wallet_path("secp256k1:m/44'/60'").unwrap(), k1(&[44, 60]));
+        let sol = parse_wallet_path("ed25519:m/44'/501'/0'/0'").unwrap();
+        assert_eq!(sol, WalletPath::new(Curve::Ed25519, &[44, 501, 0, 0]).unwrap());
+        assert_eq!(wallet_path_string(&sol), "ed25519:m/44'/501'/0'/0'");
+        assert_eq!(wallet_path_string(&k1(&[44, 60, 3])), "m/44'/60'/3'");
+        assert!(parse_wallet_path("m/83696968'/39'/0'/12'/0'/1'").is_ok());
+        for bad in ["m/84'", "m/84'/0", "84'/0'", "m/84'/01'", "m/84'/2147483648'", "m/84'/-1'", "m/'/0'", "m", "m/1'/2'/3'/4'/5'/6'/7'", "ed448:m/44'/0'", ":m/44'/0'"] {
             assert!(parse_wallet_path(bad).is_err(), "{bad}");
         }
-        assert_eq!(wallet_help(&p), ("Bitcoin accounts".into(), "Uses the Bitcoin accounts (SegWit) of your recovery phrase".into()));
-        let eth = wallet_help(&WalletPath::new(44, 60, Some(2)).unwrap());
-        assert_eq!(eth.0, "Ethereum account 2");
-        assert!(eth.1.contains("every EVM chain"));
-        assert_eq!(wallet_help(&WalletPath::new(44, 1237, None).unwrap()).0, "Nostr identity");
-        assert_eq!(wallet_help(&WalletPath::new(44, 501, None).unwrap()).0, "Coin 501 keys");
     }
 
     #[test]
-    fn wallet_permissions_and_paths() {
-        let btc = WalletPath::new(84, 0, None).unwrap();
-        let eth = WalletPath::new(44, 60, None).unwrap();
-        // no paths: format 2's bits stay
-        assert_eq!(resolve_wallets(perm::KEYS | perm::WALLET_ETH, &[]).unwrap(), (perm::KEYS | perm::WALLET_ETH, vec![]));
-        // with paths, the bits become paths
-        assert_eq!(resolve_wallets(perm::KEYS | perm::WALLET_ETH, &[btc]).unwrap(), (perm::KEYS, vec![eth, btc]));
-        assert!(resolve_wallets(perm::WALLET_ETH, &[WalletPath::new(44, 60, Some(0)).unwrap()]).is_err());
-        assert!(resolve_wallets(perm::WALLET_ETH | perm::WALLET_NOSTR, &[btc, WalletPath::new(86, 0, None).unwrap()]).is_err());
+    fn wallet_names() {
+        let help = |s: &str| wallet_help(&parse_wallet_path(s).unwrap());
+        assert_eq!(help("m/84'/0'"), ("Bitcoin accounts".into(), "Uses the Bitcoin accounts (SegWit) of your recovery phrase".into()));
+        let eth = help("m/44'/60'/2'");
+        assert_eq!(eth.0, "Ethereum account 2");
+        assert!(eth.1.contains("every EVM chain"));
+        assert_eq!(help("m/44'/1237'").0, "Nostr identity");
+        assert_eq!(help("ed25519:m/44'/501'"), ("Solana accounts".into(), "Uses the Solana accounts of your recovery phrase".into()));
+        assert_eq!(help("ed25519:m/44'/501'/3'/0'").0, "Solana account 3");
+        assert_eq!(help("nist256p1:m/44'/1729'").1, "Uses the Tezos accounts of your recovery phrase, tz3 addresses");
+        // a coin on the wrong curve is unknown
+        assert_eq!(help("m/44'/501'"), ("Coin 501 keys".into(), "Uses the Coin 501 keys of your recovery phrase, a coin Tiffin doesn't know".into()));
+        assert!(help("ed25519:m/44'/60'").1.ends_with("doesn't know (ed25519)"));
+        assert_eq!(help("m/352'/0'/0'").0, "Bitcoin account 0");
+        assert_eq!(help("m/1017'/0'").0, "Bitcoin keys");
+        assert_eq!(help("m/83696968'/39'").0, "Derived seeds");
+        assert_eq!(help("m/7'/1'").0, "Keys at m/7'/1'");
+        assert_eq!(help("ed25519:m/7'/1'").0, "Keys at ed25519:m/7'/1'");
+        // every coin's curve is a curve
+        let names: Names = serde_json::from_str(WALLET_NAMES).unwrap();
+        assert!(names.coins.iter().all(|c| Curve::from_name(&c.curve).is_some()));
+    }
+
+    #[test]
+    fn wallet_paths_in_manifests() {
+        let btc = k1(&[84, 0]);
+        let sol = WalletPath::new(Curve::Ed25519, &[44, 501]).unwrap();
+        assert!(check_wallets(&[btc, sol, k1(&[44, 501])]).is_ok());
+        assert!(check_wallets(&[btc, k1(&[84, 0, 1])]).is_err());
+        assert!(check_wallets(&(0..9).map(|c| k1(&[44, c])).collect::<Vec<_>>()).is_err());
         let key = SigningKey::from_bytes(&[7; 32]);
-        let (perms, paths) = resolve_wallets(perm::WALLET_NOSTR, &[btc]).unwrap();
-        let m = sign_manifest(&key, "com.example.btc", 1, perms, &paths, 4096, [1; 64]).unwrap();
+        let m = sign_manifest(&key, "com.example.btc", 1, perm::KEYS, &[btc, sol], 4096, [1; 64]).unwrap();
         assert!(manifest_signature_ok(&m));
         let back = Manifest::parse(&m.to_bytes()).unwrap();
-        assert_eq!(back.wallets().collect::<Vec<_>>(), vec![WalletPath::new(44, 1237, None).unwrap(), btc]);
-        assert_eq!(m.to_bytes().len(), tiffin_manifest::LEN_WALLETS);
+        assert_eq!(back.wallets().collect::<Vec<_>>(), vec![btc, sol]);
+        assert_eq!(m.to_bytes().len(), tiffin_manifest::LEN);
+        assert!(parse_perms(&["wallet-eth"]).is_err());
     }
 
     #[test]
