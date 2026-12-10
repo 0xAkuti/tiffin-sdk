@@ -171,13 +171,21 @@ impl App {
         }
     }
 
-    /// The BIP32 node `m/44'/coin'` of the device's BIP39 seed (private key || chain code): the
-    /// branch other wallets use for that coin with the same recovery phrase. Derive accounts
-    /// below it (`m/44'/60'/0'/0/0`, ...). Needs the coin's wallet permission (`wallet-eth`:
-    /// coin 60, `wallet-nostr`: coin 1237); `NoPermission` for any other coin.
-    pub fn wallet_node(&self, coin: u32) -> Result<Zeroizing<[u8; 64]>, KeyError> {
+    /// The BIP32 node `m/44'/coin'` of the device's BIP39 seed: [`App::wallet_path`] with
+    /// `[44, coin]`. `wallet-eth` gives coin 60, `wallet-nostr` coin 1237.
+    pub fn wallet_node(&self, coin: u32) -> Result<Zeroizing<[u8; 64]>, KeyError> { self.wallet_path(&[44, coin]) }
+
+    /// The BIP32 node at `path` of the device's BIP39 seed (private key || chain code), every
+    /// step hardened: `[purpose, coin]` is `m/purpose'/coin'`, `[purpose, coin, account]` is
+    /// `m/purpose'/coin'/account'`. It is the branch other wallets use with the same recovery
+    /// phrase; derive addresses below it (`.../0/0`, ...). The app's manifest must name the path
+    /// or one above it (`wallets` in `[package.metadata.tiffin]`); `NoPermission` otherwise.
+    pub fn wallet_path(&self, path: &[u32]) -> Result<Zeroizing<[u8; 64]>, KeyError> {
+        if !(2..=3).contains(&path.len()) {
+            return Err(KeyError::BadInput);
+        }
         let mut p = Page::new().map_err(|_| KeyError::NoAnswer)?;
-        wire::wallet_op::request(p.bytes(), coin);
+        wire::wallet_op::request(p.bytes(), path);
         p.lend_mut(self.keys, wire::OP_WALLET_NODE).map_err(|_| KeyError::NoAnswer)?;
         let (r, out) = wire::wallet_op::result(p.bytes());
         let node = Zeroizing::new(out);

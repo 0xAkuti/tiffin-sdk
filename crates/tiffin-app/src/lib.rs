@@ -135,7 +135,7 @@ impl DataError {
 pub enum KeyError {
     /// The app has no verified identity.
     NoIdentity,
-    /// The manifest lacks the `keys` permission.
+    /// The manifest lacks the permission: `keys`, or the wallet path asked for.
     NoPermission,
     /// A bad purpose, a low-order peer key, a blob that isn't this app's (or was changed), or a
     /// secret longer than [`wire::MAX_SEAL_PLAINTEXT`].

@@ -161,15 +161,21 @@ pub mod random_op {
     pub fn result(page: &[u8]) -> (u32, [u8; 32]) { (super::u32_at(page, 0), page[4..36].try_into().unwrap()) }
 }
 
-/// `OP_WALLET_NODE` page: result u32, coin type u32, the BIP32 node `m/44'/coin'` (private key
-/// || chain code, 64 bytes).
+/// `OP_WALLET_NODE` page: result u32 at 0, coin type u32 at 4, the BIP32 node (private key ||
+/// chain code, 64 bytes) at 8, purpose u32 at 72 (0: 44), depth u32 at 76 (2: `m/purpose'/coin'`,
+/// 3: `m/purpose'/coin'/account'`), account u32 at 80. Indexes without the hardened bit.
 pub mod wallet_op {
-    pub const LEN: usize = 72;
+    pub const LEN: usize = 84;
 
-    pub fn request(page: &mut [u8], coin: u32) {
+    /// `path`: `[purpose, coin]` or `[purpose, coin, account]`.
+    pub fn request(page: &mut [u8], path: &[u32]) {
         page[..LEN].fill(0);
         page[0..4].copy_from_slice(&super::KEY_NO_ANSWER.to_le_bytes());
-        page[4..8].copy_from_slice(&coin.to_le_bytes());
+        let at = |i: usize| path.get(i).copied().unwrap_or(0);
+        page[4..8].copy_from_slice(&at(1).to_le_bytes());
+        page[72..76].copy_from_slice(&at(0).to_le_bytes());
+        page[76..80].copy_from_slice(&(path.len() as u32).to_le_bytes());
+        page[80..84].copy_from_slice(&at(2).to_le_bytes());
     }
 
     pub fn result(page: &[u8]) -> (u32, [u8; 64]) { (super::u32_at(page, 0), page[8..72].try_into().unwrap()) }
