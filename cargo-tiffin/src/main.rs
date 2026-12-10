@@ -40,6 +40,11 @@ fn sdk_version() -> String {
     format!("{}.{}", env!("CARGO_PKG_VERSION_MAJOR"), env!("CARGO_PKG_VERSION_MINOR"))
 }
 
+/// `cargo install` arguments for this release line (`--version` wants a range, not a bare `0.1`).
+fn install_args() -> String {
+    format!("cargo-tiffin --version ^{}", sdk_version())
+}
+
 type Res<T> = Result<T, String>;
 
 fn main() -> ExitCode {
@@ -164,7 +169,7 @@ fn cmd_new(a: &[String]) -> Res<()> {
         }
         None => format!("\"{}\"", sdk_version()),
     };
-    let install = format!("cargo-tiffin --version {}", sdk_version());
+    let install = install_args();
     let fill = |s: &str| {
         s.replace("@@name@@", &name)
             .replace("@@id@@", &id)
@@ -621,4 +626,14 @@ fn cmd_index(a: &[String]) -> Res<()> {
     let index = serde_json::json!({ "format": 1, "name": a.get("--name").unwrap_or("apps"), "apps": apps });
     println!("{}", serde_json::to_string_pretty(&index).unwrap());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn new_apps_install_this_release_line() {
+        let v = format!("^{}.{}", env!("CARGO_PKG_VERSION_MAJOR"), env!("CARGO_PKG_VERSION_MINOR"));
+        assert_eq!(super::install_args(), format!("cargo-tiffin --version {v}"));
+        assert_eq!(super::sdk_version(), v[1..]);
+    }
 }
