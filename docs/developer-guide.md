@@ -65,8 +65,8 @@ title = "Notes"                       # the name people see (32 characters at mo
 # about = "Notes only this device can read"   # a line about it (default: description)
 # developer = "Jane Doe"              # your name for people (48 characters); install screens mark
 #                                     # it as yours until an app index names your key too
-permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido, storage, ledger-hid, wallet-eth, wallet-nostr
-# wallets = ["m/84'/0'"]              # wallet paths of the recovery phrase (see below), up to 3
+permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido, storage, ledger-hid
+# wallets = ["m/84'/0'", "ed25519:m/44'/501'"]  # wallet paths of the recovery phrase (see below), up to 8
 ram = "128K"                          # RAM beyond its code and data: heap and stacks
 # app-version = 7                     # default: MAJOR*1000000 + MINOR*1000 + PATCH
 
@@ -88,22 +88,30 @@ done = "added {name}"
 | `fido` | be the device's FIDO security key: the FIDO HID interface browsers use (one app at a time) |
 | `storage` | keep small records on the device, sealed for the app |
 | `ledger-hid` | be the device's Ledger-compatible HID interface, so wallets use it as a Ledger (firmware built with `ledger-compat`; one app at a time) |
-| `wallet-eth` | the recovery phrase's Ethereum branch, `m/44'/60'`: shorthand for that wallet path |
-| `wallet-nostr` | the recovery phrase's Nostr branch, `m/44'/1237'` (NIP-06): shorthand for that wallet path |
 
-**Wallet paths.** `wallets` names branches of the device's recovery phrase the app may use, as
-`m/purpose'/coin'` (a coin's accounts) or `m/purpose'/coin'/account'` (one account): purpose
-44, 48, 49, 84 or 86, a [SLIP-44](https://github.com/satoshilabs/slips/blob/master/slip-0044.md)
-coin type, every step hardened, up to three paths, none below another. `app.wallet_path(&[84, 0])`
-gets the BIP32 node (BIP32 on secp256k1); derive addresses below it yourself. These are the keys
-other wallets make from the same words, so the app can sign for those accounts everywhere
-they're used. Install screens show each path as the coin it is (`Bitcoin accounts (SegWit)`),
-and mark coin types they don't know. Ask for the narrowest path you need: one account
-(`m/84'/0'/0'`) rather than all of them.
+**Wallet paths.** `wallets` names branches of the device's recovery phrase the app may use: a
+curve, then `m/a'/b'[/...]`, 2 to 6 steps, every one hardened, up to 8 paths, none below
+another. The curve is how the keys are made:
 
-Coins whose wallets use another scheme (Solana, Cardano, Polkadot, ...) don't get their keys
-from a path: they need firmware support. An app with `wallets` has a format 3 manifest, which
-needs firmware 2026.12.10 or later; one with only `wallet-eth` or `wallet-nostr` runs on any.
+| Prefix | Keys | Chains |
+| --- | --- | --- |
+| none or `secp256k1:` | BIP32 on secp256k1 | Bitcoin, Ethereum and every EVM chain, Cosmos, Tron, XRP, Nostr, ... |
+| `ed25519:` | SLIP-10 on ed25519 | Solana, Aptos, Sui, Stellar, NEAR, TON, Tezos (tz1), Hedera, ... |
+| `nist256p1:` | SLIP-10 on NIST P-256 | NEO, Flow, Tezos (tz3), ... |
+
+Any purpose and coin: `m/84'/0'` (Bitcoin SegWit accounts), `m/44'/60'/0'` (one Ethereum
+account), `ed25519:m/44'/501'` (Solana), `m/83696968'/39'` (BIP-85 child phrases), and so on.
+The firmware checks only the form; install screens show each path as the coin it is
+(`Bitcoin accounts (SegWit)`, `Solana accounts`) from a list of
+[SLIP-44](https://github.com/satoshilabs/slips/blob/master/slip-0044.md) coins and purposes
+(`crates/tiffin-package/src/wallet-paths.json`), and warn about paths they don't know. Ask for
+the narrowest path you need: one account (`m/84'/0'/0'`) rather than all of them.
+
+`app.wallet_node(Curve::Ed25519, &[h(44), h(501), h(0), h(0)])` gets the node at a path the
+manifest names or below it: private key and chain code, the keys other wallets make from the
+same words, so the app can sign for those accounts everywhere they're used. The device derives
+hardened steps only; derive non-hardened ones (`.../0/0` on secp256k1) yourself. Cardano and
+Polkadot use other derivations (BIP32-Ed25519, sr25519), which the device doesn't make yet.
 
 Ask only for what the app needs: people see the list before they install.
 
@@ -183,8 +191,7 @@ fn main() -> ! {
 | `app.wait_for_touch_or_window(ms)` | the same, but a hold (2 s) also opens a 5-minute window in which this app's waits are answered at once: `Approval::Touch`, `Opened` or `Window` (with the time left). For batches the owner starts (files, commits), never for a sign-in |
 | `app.fido_recv(ms)` / `app.fido_send(report)` | 64-byte reports on the FIDO HID interface (`fido`) |
 | `app.ledger_recv(ms)` / `app.ledger_send(report)` | 64-byte reports on the Ledger-compatible HID interface (`ledger-hid`; firmware built with `ledger-compat`) |
-| `app.wallet_path(&[purpose, coin])` / `&[purpose, coin, account]` | the BIP32 node `m/purpose'/coin'[/account']` of the device's BIP39 seed (key \|\| chain code), so accounts match other wallets with the same phrase; the manifest must name the path or one above it |
-| `app.wallet_node(coin)` | `wallet_path(&[44, coin])` (`wallet-eth`: coin 60; `wallet-nostr`: coin 1237) |
+| `app.wallet_node(curve, &[h(84), h(0), h(0)])` | the node at that path of the device's BIP39 seed on `Curve::Secp256k1`, `Ed25519` or `Nist256p1` (key \|\| chain code; BIP32 or SLIP-10), so accounts match other wallets with the same phrase; every step hardened (`h`), at most 10; the manifest must name the path or one above it |
 | `app.serve(f)` / `listen()` + `reply()` | frames from host programs |
 
 Purposes keep uses apart: the key for `"age"` has nothing to do with the key for `"backup"`.

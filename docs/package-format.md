@@ -7,7 +7,7 @@ A zip with seven files:
 | File | Content |
 | --- | --- |
 | `tiffin-package.json` | metadata (below) |
-| `manifest.bin` | the developer-signed manifest: 240 bytes, or 288 with wallet paths (`docs/app-abi.md`) |
+| `manifest.bin` | the developer-signed manifest: 464 bytes (`docs/app-abi.md`) |
 | `app.img` | the runtime image the device loads: `"TFNI"`, u32 entry, u32 n, n × (u32 virt, u32 size_and_flags), data |
 | `app.elf` | the ELF (for firmware bundles) |
 | `host.json` | the app's computer side (below) |
@@ -37,7 +37,7 @@ host.sig signs     "tiffin.host.v1\0" || identity (32) || app_version (u32 LE) |
 ```
 
 `ram` (bytes) must equal the RAM the manifest declares beyond the app's code and data (manifest
-format 2; Tiffin `docs/ram.md`). `format` is 3;
+format 3; Tiffin `docs/ram.md`). `format` is 3;
 tools refuse any other, and a package without `package.sig`.
 
 `name` is the program name (`[A-Za-z0-9_-]`); `app_version` must equal the manifest's. With

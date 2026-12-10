@@ -101,15 +101,14 @@ Wallet node page (8206):
 | Offset | Size | Field |
 | --- | --- | --- |
 | 0 | 4 | result: as above |
-| 4 | 4 | coin type |
-| 8 | 64 | out: the BIP32 node, private key \|\| chain code |
-| 72 | 4 | purpose (0: 44) |
-| 76 | 4 | depth: 2 `m/purpose'/coin'`, 3 `m/purpose'/coin'/account'` (0: 2) |
-| 80 | 4 | account (depth 3) |
+| 4 | 1 | curve: 1 secp256k1 (BIP32), 2 ed25519 (SLIP-10), 3 NIST P-256 (SLIP-10) |
+| 5 | 1 | depth: 0 to 10 |
+| 6 | 2 | zero |
+| 8 | 40 | the path: 10 indexes u32, with the hardened bit, zero past the depth |
+| 48 | 64 | out: the node, private key \|\| chain code |
 
-Indexes are without the hardened bit; every step is hardened. Answered only if the manifest
-names the path or one above it (format 2's `wallet-eth` and `wallet-nostr` bits are
-`m/44'/60'` and `m/44'/1237'`).
+Every step must be hardened (`BadInput` otherwise). Answered only if the manifest names the
+path or one above it on the same curve (`NoPermission` otherwise).
 
 ## USB router
 
@@ -167,14 +166,16 @@ first two; everything else stays as it was. `valid` comes back as with opcode 0.
 identity   = SHA-512("tiffin.id.v1\0" || developer_key || u32(len(app_id)) || app_id)[0..32]
 code hash  = SHA-512("tiffin.code.v1\0" || entry || u32(n) || n * (virt, size_and_flags) || data)
 signed     = "tiffin.app.v1\0" || format || app_version || permissions || u32(len) || app_id
-             || developer_key || code_hash [|| wallet paths (48, format 3)]
+             || developer_key || code_hash || wallet paths [224]
 ```
 
-The manifest (240 bytes: format, version, permissions, id length, app id[64], developer key,
-code hash, signature) is in `crates/tiffin-manifest`. Format 3 (288 bytes) adds the app's wallet
-paths after the signature: three 16-byte slots (scheme 1 = BIP32 on secp256k1, depth 2 or 3, two
-zero bytes, purpose, coin, account; unused slots zero), signed after the code hash. The device computes the code hash of what
+The manifest (464 bytes: format 3, version, permissions, id length, app id[64], developer key,
+code hash, signature, wallet paths) is in `crates/tiffin-manifest`. The wallet paths are eight
+28-byte slots after the signature (curve as above, depth 2 to 6, two zero bytes, six indexes
+u32 without the hardened bit, zero past the depth; unused slots zero, after the used ones),
+signed after the code hash. The device computes the code hash of what
 it loads and starts the app only if it matches a manifest whose signature verifies.
 
-Permission bits: `keys` 1, `usb-frames` 2, `user-presence` 4; system (firmware only):
+Permission bits: `keys` 1, `usb-frames` 2, `user-presence` 4, `fido` 8, `storage` 0x10,
+`ledger-hid` 0x20; system (firmware only):
 `host-console` 0x100, `reset` 0x200, `keystore-admin` 0x400, `io` 0x800.
