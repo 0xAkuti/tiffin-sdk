@@ -55,7 +55,7 @@ the developer sets it.
   "screen": {"list": "list", "key": "name", "columns": [...], "add": "add", "actions": [...]},
   "adapter": "browser",
   "host_tool": {"name": "notes-cli", "install": "pipx install notes-cli", "url": "https://example.com/notes"},
-  "page": {"sha512": "<128 hex digits>", "bytes": 10177}
+  "page": {"sha512": "<128 hex digits>", "bytes": 10177, "url": "https://raw.githubusercontent.com/you/notes/v0.2.0/page.html"}
 }
 ```
 
@@ -67,7 +67,10 @@ names a built-in host integration (Tiffin `docs/app-commands.md`); all optional.
 `host_tool.install` and never run it.
 
 `page` names `page.html` by its SHA-512 (lowercase hex) and length; `cargo tiffin build` writes
-it. `page.html` is UTF-8 HTML of at most 512 KiB, and is the developer's through this hash
+it. `url` (optional) is where a browser that hasn't seen the package downloads the page:
+`https://…` on a site that lets browsers download (raw.githubusercontent.com, GitHub Pages; not
+GitHub release assets), or `ipfs://CID[/path]`, up to 300 characters. The hash decides: a
+download that doesn't match is not shown. `page.html` is UTF-8 HTML of at most 512 KiB, and is the developer's through this hash
 (`package.sig` and `host.sig` both cover `host.json`). A package with `page.html` and no `page`,
 or the other way round, or whose `page.html` doesn't match, is refused. Tools that don't know
 pages ignore both. Tiffin `docs/app-pages.md` says what a page can do.

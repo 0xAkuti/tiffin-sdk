@@ -70,6 +70,7 @@ permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido, s
 ram = "128K"                          # RAM beyond its code and data: heap and stacks
 # app-version = 7                     # default: MAJOR*1000000 + MINOR*1000 + PATCH
 # page = "page.html"                  # its own page in Tiffin's web app (see below)
+# page-url = "https://raw.githubusercontent.com/you/notes/{ref}/page.html"  # where browsers get it
 
 [package.metadata.tiffin.cli]            # optional: `tiffin notes add NAME TEXT`, see below
 name = "notes"
@@ -256,7 +257,14 @@ your app, and only your app, through `window.tiffin`:
 Tiffin's styles come with it (`btn`, `card`, `group`/`row`, `badge`, `callout`, `field`, `seg`, and
 the colour variables), so a page looks like the rest of the app, light and dark. The page loads
 nothing from the network: put scripts, styles and images (as `data:` URLs) in the one file, up to
-512 KiB. It has no storage; keep data on the device. Everything a page can and can't do is in
+512 KiB. It has no storage; keep data on the device.
+
+The device keeps your app's `host.json`, not the page, so a browser that didn't install the app
+needs the page from somewhere: an app index that lists the package, or `page-url`. Give a link
+that never changes: a release tag (`{ref}`, filled from `cargo tiffin build --ref REF`, else
+`--tag`; without either the package has no link), `{version}`, or IPFS (`ipfs://CID`, served
+through public gateways). Browsers check the download against the page's hash, so a link is only
+transport; one that changes later just stops working. Everything a page can and can't do is in
 Tiffin `docs/app-pages.md`; tiffin-apps `apps/dice/page.html` is a short, complete one.
 
 ## Release

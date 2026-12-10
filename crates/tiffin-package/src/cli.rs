@@ -322,8 +322,10 @@ pub fn validate_host(host: &Value) -> Result<(), String> {
     if let Some(page) = o.get("page") {
         let hash_ok = page.get("sha512").and_then(Value::as_str).is_some_and(|h| h.len() == 128 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
         let len_ok = page.get("bytes").and_then(Value::as_u64).is_some_and(|n| n >= 1 && n <= crate::MAX_PAGE as u64);
-        if !hash_ok || !len_ok || page.as_object().map_or(0, |o| o.len()) != 2 {
-            return Err("page: want {sha512 = \"…\", bytes = N}, as cargo tiffin writes it".into());
+        let url_ok = page.get("url").is_none_or(|u| u.as_str().is_some_and(crate::page_url_ok));
+        let known = page.as_object().is_some_and(|o| o.keys().all(|k| ["sha512", "bytes", "url"].contains(&k.as_str())));
+        if !hash_ok || !len_ok || !url_ok || !known {
+            return Err("page: want {sha512 = \"…\", bytes = N, url = \"https://… or ipfs://…\"}, as cargo tiffin writes it".into());
         }
     }
     if let Some(cli) = o.get("cli") {

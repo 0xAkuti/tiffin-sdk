@@ -407,14 +407,30 @@ pub struct Package {
     pub page: Option<Vec<u8>>,
 }
 
-/// `host.json` `page`: what names `page` (its SHA-512 and length).
-pub fn page_entry(page: &[u8]) -> serde_json::Value {
-    serde_json::json!({ "sha512": hex(&Sha512::digest(page)), "bytes": page.len() })
+/// `host.json` `page`: what names `page` (its SHA-512 and length), and where a browser can
+/// download it (`url`: https or ipfs, checked against the hash).
+pub fn page_entry(page: &[u8], url: Option<&str>) -> serde_json::Value {
+    let mut e = serde_json::json!({ "sha512": hex(&Sha512::digest(page)), "bytes": page.len() });
+    if let Some(u) = url {
+        e["url"] = u.into();
+    }
+    e
+}
+
+/// Whether `u` can be a page's link: `https://…` or `ipfs://CID[/path]`, up to 300 characters,
+/// nothing but the address.
+pub fn page_url_ok(u: &str) -> bool {
+    let rest = u.strip_prefix("https://").or_else(|| u.strip_prefix("ipfs://"));
+    rest.is_some_and(|r| !r.is_empty() && !r.starts_with('/'))
+        && u.len() <= 300
+        && !u.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 impl Package {
     /// Builds and signs a package from an app ELF and its computer side (`host`, `host.json`).
-    /// `wallets`: the wallet paths it declares; `page`: its page in the web app (HTML).
+    /// `wallets`: the wallet paths it declares; `page`: its page in the web app (HTML), and
+    /// `page_url` where browsers can download it.
+    #[allow(clippy::too_many_arguments)]
     pub fn build(
         key: &SigningKey,
         mut meta: Meta,
@@ -423,6 +439,7 @@ impl Package {
         elf: Vec<u8>,
         mut host: serde_json::Value,
         page: Option<Vec<u8>>,
+        page_url: Option<&str>,
     ) -> Result<Self, String> {
         if !valid_name(&meta.name) {
             return Err(format!("program name {:?}: want [A-Za-z0-9_-]", meta.name));
@@ -430,9 +447,17 @@ impl Package {
         if host.get("page").is_some() {
             return Err("host: page is set from the page file".into());
         }
+        if let Some(u) = page_url {
+            if page.is_none() {
+                return Err("page-url, but no page".into());
+            }
+            if !page_url_ok(u) {
+                return Err(format!("page-url {u:?}: want https://… or ipfs://CID, up to 300 characters"));
+            }
+        }
         if let Some(p) = &page {
             check_page(p)?;
-            host["page"] = page_entry(p);
+            host["page"] = page_entry(p, page_url);
         }
         cli::validate_host(&host).map_err(|e| format!("[package.metadata.tiffin] {e}"))?;
         let host_json = serde_json::to_vec(&host).map_err(|e| e.to_string())?;
@@ -565,7 +590,8 @@ impl Package {
             (None, None) => {}
             (Some(p), Some(named)) => {
                 check_page(p)?;
-                if *named != page_entry(p) {
+                let want = page_entry(p, None);
+                if named.get("sha512") != want.get("sha512") || named.get("bytes") != want.get("bytes") {
                     return Err("page.html is not the page host.json names".into());
                 }
             }
@@ -606,17 +632,26 @@ mod tests {
         assert!(check_page(&[0xff, 0xfe]).is_err());
         assert!(check_page(&vec![b' '; MAX_PAGE]).is_ok());
         assert!(check_page(&vec![b' '; MAX_PAGE + 1]).is_err());
-        let e = page_entry(b"abc");
+        let e = page_entry(b"abc", None);
         assert_eq!(e["bytes"], 3);
         assert!(e["sha512"].as_str().unwrap().starts_with("ddaf35a193617aba"));
         let host = serde_json::json!({ "title": "Dice", "page": e });
         cli::validate_host(&host).unwrap();
+        for u in ["https://raw.githubusercontent.com/o/r/v1/page.html", "ipfs://bafkreiabc", "ipfs://bafyabc/page.html"] {
+            assert!(page_url_ok(u), "{u}");
+            cli::validate_host(&serde_json::json!({ "title": "Dice", "page": page_entry(b"abc", Some(u)) })).unwrap();
+        }
+        for u in ["http://example.com/p", "ipfs://", "https://", "https:///x", "https://a b", "ftp://x", &format!("https://{}", "a".repeat(300))] {
+            assert!(!page_url_ok(u), "{u}");
+        }
         for bad in [
             serde_json::json!({ "sha512": "00", "bytes": 3 }),
             serde_json::json!({ "sha512": "A".repeat(128), "bytes": 3 }),
             serde_json::json!({ "sha512": "a".repeat(128), "bytes": 0 }),
             serde_json::json!({ "sha512": "a".repeat(128), "bytes": MAX_PAGE + 1 }),
-            serde_json::json!({ "sha512": "a".repeat(128), "bytes": 3, "url": "https://x" }),
+            serde_json::json!({ "sha512": "a".repeat(128), "bytes": 3, "url": "http://x" }),
+            serde_json::json!({ "sha512": "a".repeat(128), "bytes": 3, "url": 7 }),
+            serde_json::json!({ "sha512": "a".repeat(128), "bytes": 3, "size": 3 }),
             serde_json::json!("page.html"),
         ] {
             assert!(cli::validate_host(&serde_json::json!({ "title": "Dice", "page": bad })).is_err(), "{bad}");

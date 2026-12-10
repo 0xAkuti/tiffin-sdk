@@ -14,8 +14,9 @@ cargo tiffin: make Tiffin apps
     cargo tiffin new PATH [--id APP_ID]    a new app project (with a release workflow)
     cargo tiffin setup                     install the Rust toolchain and the Xous target
     cargo tiffin keygen [--out FILE]       your developer key (signs every release; back it up)
-    cargo tiffin build [-p PACKAGE]... [--locked] [--tag TAG]
+    cargo tiffin build [-p PACKAGE]... [--locked] [--tag TAG] [--ref REF]
                                         build, sign and package: target/tiffin/NAME-VERSION.tfn
+                                        (--ref, else --tag: the git ref a page-url's {ref} names)
     cargo tiffin verify PKG [-p PACKAGE]   rebuild here and compare the code with a package
     cargo tiffin info PKG                  show and check a package
     cargo tiffin index --source SOURCE PKG...
@@ -298,6 +299,8 @@ struct AppPkg {
     host: Value,
     /// `page`: the file of its page in the web app, from the app's directory
     page: Option<PathBuf>,
+    /// `page-url`: where browsers download the page; `{version}` and `{ref}` (`--ref`) filled in
+    page_url: Option<String>,
 }
 
 struct Workspace {
@@ -383,7 +386,13 @@ fn workspace() -> Res<Workspace> {
             Some(Value::String(f)) => Some(Path::new(&s(&p, "manifest_path")).with_file_name("").join(f)),
             _ => return Err(err("page: want the file of the app's page, such as \"page.html\"".into())),
         };
-        apps.push(AppPkg { package, bin: bin.clone(), meta, permissions, wallets, host, page });
+        let page_url = match b.get("page-url") {
+            None => None,
+            Some(Value::String(u)) if page.is_some() => Some(u.clone()),
+            Some(Value::String(_)) => return Err(err("page-url needs page = \"page.html\"".into())),
+            _ => return Err(err("page-url: want a link such as \"https://raw.githubusercontent.com/you/app/{ref}/page.html\"".into())),
+        };
+        apps.push(AppPkg { package, bin: bin.clone(), meta, permissions, wallets, host, page, page_url });
     }
     Ok(Workspace { root: PathBuf::from(s(&m, "workspace_root")), target_dir: PathBuf::from(s(&m, "target_directory")), apps })
 }
@@ -454,6 +463,9 @@ fn describe(p: &Package) {
     }
     if let Some(page) = &p.page {
         println!("  page        {} KiB (the web app shows it)", page.len().div_ceil(1024));
+        if let Some(u) = p.host["page"]["url"].as_str() {
+            println!("  page link   {u}");
+        }
     }
     for n in &names {
         println!("    {n}: {}", tiffin_package::perm_help(n));
@@ -468,7 +480,7 @@ fn describe(p: &Package) {
 }
 
 fn cmd_build(a: &[String]) -> Res<()> {
-    let a = parse_args(a, &["-p", "--package", "--tag", "--out-dir"], &["--locked"])?;
+    let a = parse_args(a, &["-p", "--package", "--tag", "--out-dir", "--ref"], &["--locked"])?;
     let ws = workspace()?;
     let mut names = a.all("-p");
     names.extend(a.all("--package"));
@@ -490,8 +502,18 @@ fn cmd_build(a: &[String]) -> Res<()> {
             Some(f) => Some(std::fs::read(f).map_err(|e| format!("{}: page {}: {e}", app.package, f.display()))?),
             None => None,
         };
+        // the page's link: {ref} is the git ref the page is published at (a release tag)
+        let page_url = match (&app.page_url, a.get("--ref").or(a.get("--tag"))) {
+            (Some(u), _) if !u.contains("{ref}") => Some(u.replace("{version}", &app.meta.version)),
+            (Some(u), Some(r)) => Some(u.replace("{version}", &app.meta.version).replace("{ref}", r)),
+            (Some(_), None) => {
+                println!("{}: page-url names {{ref}}: without --ref or --tag, the package has no page link", app.package);
+                None
+            }
+            (None, _) => None,
+        };
         let elf = compile(&ws, app, a.has("--locked"))?;
-        let p = Package::build(&key, app.meta.clone(), app.permissions, &app.wallets, elf, app.host.clone(), page)
+        let p = Package::build(&key, app.meta.clone(), app.permissions, &app.wallets, elf, app.host.clone(), page, page_url.as_deref())
             .map_err(|e| format!("{}: {e}", app.package))?;
         p.check().map_err(|e| format!("{}: self-check failed: {e}", app.package))?;
         let out = out_dir.join(format!("{}-{}.tfn", app.bin, app.meta.version));
