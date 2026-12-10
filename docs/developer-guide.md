@@ -86,6 +86,12 @@ done = "added {name}"
 | `user-presence` | wait for the user to touch the device (the PB1 pin on a Dabao) or press its button (PROG) |
 | `fido` | be the device's FIDO security key: the FIDO HID interface browsers use (one app at a time) |
 | `storage` | keep small records on the device, sealed for the app |
+| `ledger-hid` | be the device's Ledger-compatible HID interface, so wallets use it as a Ledger (firmware built with `ledger-compat`; one app at a time) |
+| `wallet-eth` | the recovery phrase's Ethereum branch, `m/44'/60'` (`app.wallet_node(60)`) |
+| `wallet-nostr` | the recovery phrase's Nostr branch, `m/44'/1237'` (NIP-06, `app.wallet_node(1237)`) |
+
+The `wallet-*` permissions give the app keys that other wallets also make from the same recovery
+phrase, so the app can sign for those accounts and identities everywhere they're used.
 
 Ask only for what the app needs: people see the list before they install.
 
