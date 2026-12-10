@@ -3,7 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use tiffin_package::{hex, Meta, Package};
+mod package;
+
+use package::{hex, Meta, Package};
+
 use ed25519_dalek::SigningKey;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -144,7 +147,7 @@ fn cmd_new(a: &[String]) -> Res<()> {
     let [path] = a.pos.as_slice() else { return Err("usage: cargo tiffin new PATH [--id APP_ID]".into()) };
     let dir = Path::new(path);
     let name = dir.file_name().and_then(|n| n.to_str()).ok_or("bad path")?.to_string();
-    if !tiffin_package::valid_name(&name) {
+    if !package::valid_name(&name) {
         return Err(format!("{name:?}: an app name is letters, digits, - and _"));
     }
     let id = a.get("--id").map(str::to_string).unwrap_or_else(|| format!("com.example.{}", name.to_lowercase().replace('_', "-")));
@@ -253,12 +256,12 @@ fn default_key_file() -> PathBuf {
 
 fn developer_key() -> Res<(SigningKey, String)> {
     if let Ok(k) = std::env::var("TIFFIN_DEVELOPER_KEY") {
-        return Ok((tiffin_package::read_key_hex(&k).map_err(|e| format!("$TIFFIN_DEVELOPER_KEY: {e}"))?, "$TIFFIN_DEVELOPER_KEY".into()));
+        return Ok((package::read_key_hex(&k).map_err(|e| format!("$TIFFIN_DEVELOPER_KEY: {e}"))?, "$TIFFIN_DEVELOPER_KEY".into()));
     }
     let f = default_key_file();
     let text = std::fs::read_to_string(&f)
         .map_err(|_| format!("no developer key ({}); create one with `cargo tiffin keygen`", f.display()))?;
-    Ok((tiffin_package::read_key_hex(&text).map_err(|e| format!("{}: {e}", f.display()))?, f.display().to_string()))
+    Ok((package::read_key_hex(&text).map_err(|e| format!("{}: {e}", f.display()))?, f.display().to_string()))
 }
 
 fn cmd_keygen(a: &[String]) -> Res<()> {
@@ -297,7 +300,7 @@ struct AppPkg {
     meta: Meta,
     permissions: u32,
     /// `wallets`: the wallet paths it may use (`m/84'/0'`, `ed25519:m/44'/501'`, ...)
-    wallets: Vec<tiffin_package::WalletPath>,
+    wallets: Vec<package::WalletPath>,
     /// `host.json`: the app's name for people, its commands and screen.
     host: Value,
     /// `page`: the file of its page in the web app, from the app's directory
@@ -333,30 +336,30 @@ fn workspace() -> Res<Workspace> {
         let version = s(&p, "version");
         let app_version = match b.get("app-version") {
             Some(v) => v.as_u64().filter(|&v| v > 0 && v <= u32::MAX as u64).ok_or_else(|| err("app-version: want 1..2^32".into()))? as u32,
-            None => tiffin_package::app_version(&version).map_err(err)?,
+            None => package::app_version(&version).map_err(err)?,
         };
         let perms: Vec<String> = match b.get("permissions") {
             Some(Value::Array(a)) => a.iter().map(|v| v.as_str().unwrap_or("?").to_string()).collect(),
             None => Vec::new(),
             _ => return Err(err("permissions: want a list of names".into())),
         };
-        let permissions = tiffin_package::parse_perms(&perms).map_err(err)?;
+        let permissions = package::parse_perms(&perms).map_err(err)?;
         let wallets = match b.get("wallets") {
             Some(Value::Array(a)) => a
                 .iter()
-                .map(|v| tiffin_package::parse_wallet_path(v.as_str().unwrap_or("?")))
+                .map(|v| package::parse_wallet_path(v.as_str().unwrap_or("?")))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(err)?,
             None => Vec::new(),
             _ => return Err(err("wallets: want a list of paths such as \"m/84'/0'\" or \"ed25519:m/44'/501'\"".into())),
         };
-        tiffin_package::check_wallets(&wallets).map_err(err)?;
+        package::check_wallets(&wallets).map_err(err)?;
         let ram = match b.get("ram") {
-            Some(Value::String(r)) => tiffin_package::parse_ram(r).map_err(err)?,
+            Some(Value::String(r)) => package::parse_ram(r).map_err(err)?,
             _ => return Err(err("needs ram = \"128K\": the RAM the app holds beyond its code and data (heap, stacks; tiffin list shows it)".into())),
         };
         let meta = Meta {
-            format: tiffin_package::FORMAT,
+            format: package::FORMAT,
             name: bin.clone(),
             app_id: s(b, "id"),
             version,
@@ -383,7 +386,7 @@ fn workspace() -> Res<Workspace> {
                 host[key] = v.clone();
             }
         }
-        tiffin_package::cli::validate_host(&host).map_err(err)?;
+        package::cli::validate_host(&host).map_err(err)?;
         let page = match b.get("page") {
             None => None,
             Some(Value::String(f)) => Some(Path::new(&s(&p, "manifest_path")).with_file_name("").join(f)),
@@ -447,12 +450,12 @@ fn describe(p: &Package) {
     println!("  identity    {}", hex(&p.identity()[..8]));
     println!("  code hash   {}", hex(&m.code_hash[..8]));
     println!("  image       {} bytes", p.image.len());
-    let names = tiffin_package::perm_names(m.permissions);
+    let names = package::perm_names(m.permissions);
     println!("  permissions {}", if names.is_empty() { "none".to_string() } else { names.join(", ") });
     println!(
         "  ram         {} KiB for heap and stacks, besides {} KiB of code and data (read-only parts run from the store when kept)",
         m.ram_bytes() / 1024,
-        tiffin_package::image_span(&p.image).unwrap_or(0) / 1024
+        package::image_span(&p.image).unwrap_or(0) / 1024
     );
     if let Some(c) = p.host.get("cli") {
         let names: Vec<&str> = c["commands"].as_array().into_iter().flatten().filter_map(|c| c["name"].as_str()).collect();
@@ -471,11 +474,11 @@ fn describe(p: &Package) {
         }
     }
     for n in &names {
-        println!("    {n}: {}", tiffin_package::perm_help(n));
+        println!("    {n}: {}", package::perm_help(n));
     }
     for w in m.wallets() {
-        let (title, line) = tiffin_package::wallet_help(&w);
-        println!("  wallet      {} {title}: {line}", tiffin_package::wallet_path_string(&w));
+        let (title, line) = package::wallet_help(&w);
+        println!("  wallet      {} {title}: {line}", package::wallet_path_string(&w));
     }
     if let Some(h) = p.host.get("host_tool") {
         println!("  host tool   {} {}", h["name"].as_str().unwrap_or("?"), h["install"].as_str().unwrap_or(""));
@@ -547,8 +550,8 @@ fn cmd_verify(a: &[String]) -> Res<()> {
             .copied()
             .ok_or_else(|| format!("no package here builds {}; pass -p", pkg.app_id()))?,
     };
-    let image = tiffin_package::runtime_image(&compile(&ws, app, a.has("--locked"))?)?;
-    let built = tiffin_package::image_code_hash(&image)?;
+    let image = package::runtime_image(&compile(&ws, app, a.has("--locked"))?)?;
+    let built = package::image_code_hash(&image)?;
     println!("package   {}  {}", hex(&pkg.manifest.code_hash[..8]), path);
     println!("built     {}  {} ({})", hex(&built[..8]), app.package, ws.root.display());
     if built == pkg.manifest.code_hash {

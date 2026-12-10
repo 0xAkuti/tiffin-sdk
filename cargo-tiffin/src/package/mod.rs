@@ -1,4 +1,4 @@
-//! Tiffin app packages (`docs/package-format.md`).
+//! Tiffin app packages (`docs/package-format.md`): building, signing and checking them.
 //!
 //! A `.tfn` is a zip:
 //!
@@ -483,9 +483,6 @@ impl Package {
         let sig = key.sign(&package_message(&meta_json, &manifest_bytes, &image, &elf, &host_json, &host_sig)).to_bytes();
         Ok(Package { meta, meta_json, manifest, manifest_bytes, image, elf, host, host_json, host_sig, signature: sig, page })
     }
-
-    /// What the device keeps with the installed app: `host.sig` then `host.json`.
-    pub fn host_part(&self) -> Vec<u8> { [&self.host_sig[..], &self.host_json].concat() }
 
     /// The app's name for people (`host.json` `title`).
     pub fn title(&self) -> &str { self.host["title"].as_str().unwrap_or("?") }

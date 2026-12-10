@@ -1,5 +1,5 @@
 # Publishes the SDK's crates to crates.io when a tag like v0.1.0 is pushed: tiffin-manifest,
-# tiffin-dlmalloc, tiffin-app, tiffin-package and cargo-tiffin, in the order cargo works out.
+# tiffin-dlmalloc, tiffin-app and cargo-tiffin, in the order cargo works out.
 #
 # crates.io trusts this workflow (trusted publishing: repository 0xAkuti/tiffin-sdk, workflow
 # publish.yml, environment crates-io), so no token is stored. Trusted publishing only covers

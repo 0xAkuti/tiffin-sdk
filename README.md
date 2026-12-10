@@ -21,8 +21,7 @@ it with `tiffin install github:you/hello` (the `tiffin` CLI: `uv tool install ti
 | Part | What |
 | --- | --- |
 | [`tiffin-app`](crates/tiffin-app) | The device API: your app's identity, its own X25519 keys, sealed storage, frames from host programs |
-| [`cargo-tiffin`](cargo-tiffin) | `new`, `setup`, `keygen`, `build`, `verify`, `info`, `index` |
-| [`tiffin-package`](crates/tiffin-package) | The `.tfn` format: runtime image, code hash, signatures |
+| [`cargo-tiffin`](cargo-tiffin) | `new`, `setup`, `keygen`, `build`, `verify`, `info`, `index`; the `.tfn` format (runtime image, code hash, signatures) |
 | [`tiffin-manifest`](crates/tiffin-manifest) | The signed app manifest the device verifies |
 | [`docker/`](docker) | A builder image with everything installed |
 

@@ -106,7 +106,7 @@ account), `ed25519:m/44'/501'` (Solana), `m/83696968'/39'` (BIP-85 child phrases
 The firmware checks only the form; install screens show each path as the coin it is
 (`Bitcoin accounts (SegWit)`, `Solana accounts`) from a list of
 [SLIP-44](https://github.com/satoshilabs/slips/blob/master/slip-0044.md) coins and purposes
-(`crates/tiffin-package/src/wallet-paths.json`), and warn about paths they don't know. Ask for
+(`cargo-tiffin/src/package/wallet-paths.json`), and warn about paths they don't know. Ask for
 the narrowest path you need: one account (`m/84'/0'/0'`) rather than all of them.
 
 `app.wallet_node(Curve::Ed25519, &[h(44), h(501), h(0), h(0)])` gets the node at a path the

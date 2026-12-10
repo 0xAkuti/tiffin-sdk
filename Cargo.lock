@@ -85,10 +85,11 @@ version = "0.1.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom",
+ "serde",
  "serde_json",
  "sha2",
  "tiffin-manifest",
- "tiffin-package",
+ "xmas-elf",
  "zip",
 ]
 
@@ -668,19 +669,6 @@ version = "0.1.0"
 dependencies = [
  "digest",
  "sha2",
-]
-
-[[package]]
-name = "tiffin-package"
-version = "0.1.0"
-dependencies = [
- "ed25519-dalek",
- "serde",
- "serde_json",
- "sha2",
- "tiffin-manifest",
- "xmas-elf",
- "zip",
 ]
 
 [[package]]

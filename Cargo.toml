@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/tiffin-manifest", "crates/tiffin-dlmalloc", "crates/tiffin-app", "crates/tiffin-package", "cargo-tiffin"]
+members = ["crates/tiffin-manifest", "crates/tiffin-dlmalloc", "crates/tiffin-app", "cargo-tiffin"]
 
 [workspace.package]
 version = "0.1.0"
