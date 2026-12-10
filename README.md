@@ -4,7 +4,7 @@ Build Tiffin apps for the Dabao (Baochip-1x) in your own repository, and publish
 them with one command.
 
 ```sh
-cargo install --git https://github.com/0xAkuti/tiffin-sdk cargo-tiffin
+cargo install cargo-tiffin
 cargo tiffin setup                  # once per computer: Rust 1.98.1 and the Xous target
 cargo tiffin keygen                 # once per developer: your signing key (back it up)
 cargo tiffin new hello --id com.example.hello
@@ -15,8 +15,8 @@ tiffin hello hello world            # its commands, declared in Cargo.toml
 ```
 
 Push a tag and the generated GitHub workflow publishes a signed release; anyone then installs
-it with `tiffin install github:you/hello` (the `tiffin` CLI is in the
-[Tiffin repository](https://github.com/0xAkuti/tiffin): `pipx install git+https://github.com/0xAkuti/tiffin`).
+it with `tiffin install github:you/hello` (the `tiffin` CLI: `uv tool install tiffin`, from the
+[Tiffin repository](https://github.com/0xAkuti/tiffin)).
 
 | Part | What |
 | --- | --- |

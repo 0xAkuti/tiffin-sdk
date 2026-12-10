@@ -31,8 +31,11 @@ const SYSROOT_URL: &str =
     "https://github.com/betrusted-io/rust/releases/download/1.98.1.2/riscv32imac-unknown-xous_1.98.1.zip";
 const SYSROOT_SHA256: &str = "e33e056f8d2d8d7d7d86fdb960f82efa29208556f13f387138567824eca8055a";
 const TARGET: &str = "riscv32imac-unknown-xous-elf";
-/// Where `cargo tiffin new` gets the SDK from until it is on crates.io.
-const SDK_GIT: &str = "https://github.com/0xAkuti/tiffin-sdk";
+/// The SDK release a new app depends on (tiffin-app) and its workflow installs (cargo-tiffin):
+/// this cargo-tiffin's MAJOR.MINOR, from crates.io.
+fn sdk_version() -> String {
+    format!("{}.{}", env!("CARGO_PKG_VERSION_MAJOR"), env!("CARGO_PKG_VERSION_MINOR"))
+}
 
 type Res<T> = Result<T, String>;
 
@@ -156,9 +159,9 @@ fn cmd_new(a: &[String]) -> Res<()> {
             let p = std::fs::canonicalize(p).map_err(|e| format!("{p}: {e}"))?.join("crates/tiffin-app");
             format!("{{ path = {:?} }}", p.display().to_string())
         }
-        None => format!("{{ git = \"{SDK_GIT}\" }}"),
+        None => format!("\"{}\"", sdk_version()),
     };
-    let install = format!("--git {SDK_GIT} cargo-tiffin");
+    let install = format!("cargo-tiffin --version {}", sdk_version());
     let fill = |s: &str| {
         s.replace("@@name@@", &name)
             .replace("@@id@@", &id)

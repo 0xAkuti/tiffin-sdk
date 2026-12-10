@@ -20,10 +20,10 @@ Apps can't see each other's memory, keys or frames, and can't get system permiss
 You need Rust (rustup) and, to install on a device, the `tiffin` CLI.
 
 ```sh
-cargo install --git https://github.com/0xAkuti/tiffin-sdk cargo-tiffin
+cargo install cargo-tiffin
 cargo tiffin setup        # installs rustc 1.98.1 and the Xous std library (checked by SHA-256)
 cargo tiffin keygen       # ~/.config/tiffin/developer.key
-pipx install git+https://github.com/0xAkuti/tiffin        # the tiffin CLI, for the device
+uv tool install tiffin                                     # the tiffin CLI, for the device
 ```
 
 No Rust on the machine? The builder image has it all:
@@ -57,7 +57,7 @@ version = "0.1.0"
 description = "Notes only this device can read"   # shown to people installing it
 
 [dependencies]
-tiffin-app = { git = "https://github.com/0xAkuti/tiffin-sdk" }
+tiffin-app = "0.1"
 
 [package.metadata.tiffin]
 id = "com.example.notes"              # unique; reverse-DNS of a name you control
