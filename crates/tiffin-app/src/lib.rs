@@ -42,6 +42,14 @@ pub static HEAP: tiffin_dlmalloc::Heap = tiffin_dlmalloc::Heap::new();
 
 /// Permission bits (`Identity::permissions`, `[package.metadata.tiffin] permissions`).
 pub use tiffin_manifest::perm;
+/// The curve of a wallet path ([`App::wallet_node`]).
+pub use tiffin_manifest::Curve;
+
+/// The hardened bit of a BIP32 / SLIP-10 index.
+pub const HARDENED: u32 = 0x8000_0000;
+
+/// Index `i` hardened (`i'`): `[h(44), h(60)]` is `m/44'/60'`.
+pub const fn h(i: u32) -> u32 { i | HARDENED }
 
 /// An app's identity, as the device verified it at start.
 #[derive(Clone, PartialEq, Eq, Debug)]

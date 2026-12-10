@@ -161,24 +161,27 @@ pub mod random_op {
     pub fn result(page: &[u8]) -> (u32, [u8; 32]) { (super::u32_at(page, 0), page[4..36].try_into().unwrap()) }
 }
 
-/// `OP_WALLET_NODE` page: result u32 at 0, coin type u32 at 4, the BIP32 node (private key ||
-/// chain code, 64 bytes) at 8, purpose u32 at 72 (0: 44), depth u32 at 76 (2: `m/purpose'/coin'`,
-/// 3: `m/purpose'/coin'/account'`), account u32 at 80. Indexes without the hardened bit.
+/// `OP_WALLET_NODE` page: result u32 at 0, curve u8 at 4 (`tiffin_manifest::Curve`), depth u8
+/// at 5, 2 zero bytes, the path's indexes u32 from 8 ([`wallet_op::MAX_DEPTH`], with the hardened
+/// bit), the node (private key || chain code, 64 bytes) at [`wallet_op::NODE`].
 pub mod wallet_op {
-    pub const LEN: usize = 84;
+    /// Most steps of a path.
+    pub const MAX_DEPTH: usize = 10;
+    pub const NODE: usize = 8 + 4 * MAX_DEPTH;
+    pub const LEN: usize = NODE + 64;
 
-    /// `path`: `[purpose, coin]` or `[purpose, coin, account]`.
-    pub fn request(page: &mut [u8], path: &[u32]) {
+    /// `path`: at most [`MAX_DEPTH`] indexes, with the hardened bit.
+    pub fn request(page: &mut [u8], curve: u8, path: &[u32]) {
         page[..LEN].fill(0);
         page[0..4].copy_from_slice(&super::KEY_NO_ANSWER.to_le_bytes());
-        let at = |i: usize| path.get(i).copied().unwrap_or(0);
-        page[4..8].copy_from_slice(&at(1).to_le_bytes());
-        page[72..76].copy_from_slice(&at(0).to_le_bytes());
-        page[76..80].copy_from_slice(&(path.len() as u32).to_le_bytes());
-        page[80..84].copy_from_slice(&at(2).to_le_bytes());
+        page[4] = curve;
+        page[5] = path.len().min(MAX_DEPTH) as u8;
+        for (i, ix) in path.iter().take(MAX_DEPTH).enumerate() {
+            page[8 + 4 * i..12 + 4 * i].copy_from_slice(&ix.to_le_bytes());
+        }
     }
 
-    pub fn result(page: &[u8]) -> (u32, [u8; 64]) { (super::u32_at(page, 0), page[8..72].try_into().unwrap()) }
+    pub fn result(page: &[u8]) -> (u32, [u8; 64]) { (super::u32_at(page, 0), page[NODE..LEN].try_into().unwrap()) }
 }
 
 /// `OP_DATA` page (`docs/app-abi.md`): result u32 at 0, op u8 at 4, record id u16 at 6,
