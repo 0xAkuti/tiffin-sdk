@@ -66,6 +66,7 @@ title = "Notes"                       # the name people see (32 characters at mo
 # developer = "Jane Doe"              # your name for people (48 characters); install screens mark
 #                                     # it as yours until an app index names your key too
 permissions = ["keys", "usb-frames"]  # keys, usb-frames, user-presence, fido, storage, ledger-hid, wallet-eth, wallet-nostr
+# wallets = ["m/84'/0'"]              # wallet paths of the recovery phrase (see below), up to 3
 ram = "128K"                          # RAM beyond its code and data: heap and stacks
 # app-version = 7                     # default: MAJOR*1000000 + MINOR*1000 + PATCH
 
@@ -87,11 +88,22 @@ done = "added {name}"
 | `fido` | be the device's FIDO security key: the FIDO HID interface browsers use (one app at a time) |
 | `storage` | keep small records on the device, sealed for the app |
 | `ledger-hid` | be the device's Ledger-compatible HID interface, so wallets use it as a Ledger (firmware built with `ledger-compat`; one app at a time) |
-| `wallet-eth` | the recovery phrase's Ethereum branch, `m/44'/60'` (`app.wallet_node(60)`) |
-| `wallet-nostr` | the recovery phrase's Nostr branch, `m/44'/1237'` (NIP-06, `app.wallet_node(1237)`) |
+| `wallet-eth` | the recovery phrase's Ethereum branch, `m/44'/60'`: shorthand for that wallet path |
+| `wallet-nostr` | the recovery phrase's Nostr branch, `m/44'/1237'` (NIP-06): shorthand for that wallet path |
 
-The `wallet-*` permissions give the app keys that other wallets also make from the same recovery
-phrase, so the app can sign for those accounts and identities everywhere they're used.
+**Wallet paths.** `wallets` names branches of the device's recovery phrase the app may use, as
+`m/purpose'/coin'` (a coin's accounts) or `m/purpose'/coin'/account'` (one account): purpose
+44, 48, 49, 84 or 86, a [SLIP-44](https://github.com/satoshilabs/slips/blob/master/slip-0044.md)
+coin type, every step hardened, up to three paths, none below another. `app.wallet_path(&[84, 0])`
+gets the BIP32 node (BIP32 on secp256k1); derive addresses below it yourself. These are the keys
+other wallets make from the same words, so the app can sign for those accounts everywhere
+they're used. Install screens show each path as the coin it is (`Bitcoin accounts (SegWit)`),
+and mark coin types they don't know. Ask for the narrowest path you need: one account
+(`m/84'/0'/0'`) rather than all of them.
+
+Coins whose wallets use another scheme (Solana, Cardano, Polkadot, ...) don't get their keys
+from a path: they need firmware support. An app with `wallets` has a format 3 manifest, which
+needs firmware 2026.12.10 or later; one with only `wallet-eth` or `wallet-nostr` runs on any.
 
 Ask only for what the app needs: people see the list before they install.
 
@@ -171,7 +183,8 @@ fn main() -> ! {
 | `app.wait_for_touch_or_window(ms)` | the same, but a hold (2 s) also opens a 5-minute window in which this app's waits are answered at once: `Approval::Touch`, `Opened` or `Window` (with the time left). For batches the owner starts (files, commits), never for a sign-in |
 | `app.fido_recv(ms)` / `app.fido_send(report)` | 64-byte reports on the FIDO HID interface (`fido`) |
 | `app.ledger_recv(ms)` / `app.ledger_send(report)` | 64-byte reports on the Ledger-compatible HID interface (`ledger-hid`; firmware built with `ledger-compat`) |
-| `app.wallet_node(coin)` | the BIP32 node `m/44'/coin'` of the device's BIP39 seed (key \|\| chain code), so accounts match other wallets with the same phrase (`wallet-eth`: coin 60; `wallet-nostr`: coin 1237) |
+| `app.wallet_path(&[purpose, coin])` / `&[purpose, coin, account]` | the BIP32 node `m/purpose'/coin'[/account']` of the device's BIP39 seed (key \|\| chain code), so accounts match other wallets with the same phrase; the manifest must name the path or one above it |
+| `app.wallet_node(coin)` | `wallet_path(&[44, coin])` (`wallet-eth`: coin 60; `wallet-nostr`: coin 1237) |
 | `app.serve(f)` / `listen()` + `reply()` | frames from host programs |
 
 Purposes keep uses apart: the key for `"age"` has nothing to do with the key for `"backup"`.

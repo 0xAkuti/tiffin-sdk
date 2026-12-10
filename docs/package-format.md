@@ -7,7 +7,7 @@ A zip with seven files:
 | File | Content |
 | --- | --- |
 | `tiffin-package.json` | metadata (below) |
-| `manifest.bin` | the 240-byte developer-signed manifest (`docs/app-abi.md`) |
+| `manifest.bin` | the developer-signed manifest: 240 bytes, or 288 with wallet paths (`docs/app-abi.md`) |
 | `app.img` | the runtime image the device loads: `"TFNI"`, u32 entry, u32 n, n × (u32 virt, u32 size_and_flags), data |
 | `app.elf` | the ELF (for firmware bundles) |
 | `host.json` | the app's computer side (below) |

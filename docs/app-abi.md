@@ -32,6 +32,7 @@ it started the app (from the developer-signed manifest). No request carries cred
 | 8203 | P-256 sign | `keys` |
 | 8204 | random | verified identity |
 | 8205 | app data | `storage` |
+| 8206 | wallet node | a wallet path in the manifest |
 
 Result word (first 4 bytes of key operations): 0 ok, 1 no verified identity, 2 no permission,
 3 bad input, 4 not ready (no master secret), `0xffffffff` no answer (client's initial value).
@@ -95,6 +96,21 @@ header (owner identity, id, length, sequence number) is the associated data. A w
 new version in a free slot and clears the old one only then, so after a power cut a record is
 its old or its new version. Details: Tiffin `docs/app-data.md`.
 
+Wallet node page (8206):
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | result: as above |
+| 4 | 4 | coin type |
+| 8 | 64 | out: the BIP32 node, private key \|\| chain code |
+| 72 | 4 | purpose (0: 44) |
+| 76 | 4 | depth: 2 `m/purpose'/coin'`, 3 `m/purpose'/coin'/account'` (0: 2) |
+| 80 | 4 | account (depth 3) |
+
+Indexes are without the hardened bit; every step is hardened. Answered only if the manifest
+names the path or one above it (format 2's `wallet-eth` and `wallet-nostr` bits are
+`m/44'/60'` and `m/44'/1237'`).
+
 ## USB router
 
 | Opcode | Call | Needs |
@@ -151,11 +167,13 @@ first two; everything else stays as it was. `valid` comes back as with opcode 0.
 identity   = SHA-512("tiffin.id.v1\0" || developer_key || u32(len(app_id)) || app_id)[0..32]
 code hash  = SHA-512("tiffin.code.v1\0" || entry || u32(n) || n * (virt, size_and_flags) || data)
 signed     = "tiffin.app.v1\0" || format || app_version || permissions || u32(len) || app_id
-             || developer_key || code_hash
+             || developer_key || code_hash [|| wallet paths (48, format 3)]
 ```
 
 The manifest (240 bytes: format, version, permissions, id length, app id[64], developer key,
-code hash, signature) is in `crates/tiffin-manifest`. The device computes the code hash of what
+code hash, signature) is in `crates/tiffin-manifest`. Format 3 (288 bytes) adds the app's wallet
+paths after the signature: three 16-byte slots (scheme 1 = BIP32 on secp256k1, depth 2 or 3, two
+zero bytes, purpose, coin, account; unused slots zero), signed after the code hash. The device computes the code hash of what
 it loads and starts the app only if it matches a manifest whose signature verifies.
 
 Permission bits: `keys` 1, `usb-frames` 2, `user-presence` 4; system (firmware only):
