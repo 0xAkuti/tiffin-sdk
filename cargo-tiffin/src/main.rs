@@ -1,4 +1,4 @@
-//! cargo-tiffin: create, build, sign and package Tiffin apps (tiffin-sdk `docs/developer-guide.md`).
+//! cargo-tiffin: create, build, sign and package Tiffin apps (https://tiffin.akuti.xyz/docs/develop/overview/).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};

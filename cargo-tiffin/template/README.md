@@ -1,6 +1,7 @@
 # @@name@@
 
-A [Tiffin](https://github.com/0xAkuti/tiffin) app, made with `cargo tiffin new`.
+A [Tiffin](https://tiffin.akuti.xyz) app, made with `cargo tiffin new`. See the
+[developer docs](https://tiffin.akuti.xyz/docs/develop/overview/).
 
 ```sh
 cargo tiffin build                  # target/tiffin/@@name@@-0.1.0.tfn, signed with your developer key

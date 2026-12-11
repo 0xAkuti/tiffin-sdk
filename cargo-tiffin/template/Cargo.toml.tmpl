@@ -9,7 +9,7 @@ license = "Apache-2.0"
 tiffin-app = @@tiffin_app_dep@@
 log = "0.4"
 
-# The app as the device knows it (tiffin-sdk docs/developer-guide.md).
+# The app as the device knows it (https://tiffin.akuti.xyz/docs/reference/cargo-metadata/).
 [package.metadata.tiffin]
 # Your app's unique id, reverse-DNS style. Its keys belong to (your developer key, this id):
 # a different id is a different app, without access to the old one's keys or sealed data.
@@ -19,8 +19,8 @@ title = "@@name@@"
 # keys: its own keys and sealed storage. usb-frames: talk to programs on the computer.
 # user-presence: ask for a touch.
 permissions = ["keys", "usb-frames"]
-# The most RAM the app holds on the device: code, data, stack and heap. `tiffin list` shows how
-# much it holds and the most it held; going over ends the app.
+# The most RAM the app holds on the device beyond its code and data: stacks and heap.
+# `tiffin list` shows how much it holds and the most it held; going over ends the app.
 ram = "192K"
 # Its own page in Tiffin's web app, and where browsers download it ({ref}: the release tag).
 # page = "page.html"
@@ -30,7 +30,7 @@ ram = "192K"
 # app-version = 1
 
 # The app's commands on the computer: `tiffin @@name@@ hello NAME` and so on, set up by
-# `tiffin install` (no program to write or install; Tiffin docs/app-commands.md).
+# `tiffin install` (no program to write or install; https://tiffin.akuti.xyz/docs/develop/computer-side/).
 [package.metadata.tiffin.cli]
 name = "@@name@@"
 about = "the Tiffin app template"
