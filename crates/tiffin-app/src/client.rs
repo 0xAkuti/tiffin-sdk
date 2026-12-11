@@ -283,8 +283,8 @@ impl App {
     /// right after `Ok` is usually lost; the host repeats its request once the device is back,
     /// and the next wait within 10 s returns `Ok` at once (one press, one repeat). A touch or
     /// press while nothing waits counts for nothing (but one that is still held when the next
-    /// wait begins does, once). A double tap of the touch pad refuses: `Err(HidError::Refused)`,
-    /// at once; tell the computer it was refused, not that nobody touched.
+    /// wait begins does, once). A touch of the refuse pad (PC1 on a Dabao) refuses:
+    /// `Err(HidError::Refused)`, at once; tell the computer it was refused, not that nobody touched.
     pub fn wait_for_press(&self, timeout_ms: u32) -> Result<(), HidError> {
         self.hid_op(wire::OP_PRESENCE_WAIT, timeout_ms, None).map(|_| ())
     }
@@ -293,7 +293,7 @@ impl App {
     /// A tap approves this use only (when let go, so it can't be the start of a hold). A hold
     /// of the touch pad (2 s) approves it and opens a window: for the next 5 minutes this
     /// app's waits through this call are answered at once, without a touch, until the owner
-    /// locks the device (`tiffin lock`, or a double tap while nothing waits) or the app ends.
+    /// locks the device (`tiffin lock`, or a touch of PC1 while nothing waits) or the app ends.
     /// The window belongs to this running app (its PID and identity) on the device; any
     /// program on the computer that can reach the app uses it, so only ask this for uses
     /// where that is acceptable: decrypting a batch of files, signing a run of commits. Never

@@ -181,7 +181,7 @@ pub enum HidError {
     Hangup,
     /// Another app is waiting for a press.
     Busy,
-    /// The owner refused on the device (a double tap): don't go ahead, and say so.
+    /// The owner refused on the device (a touch of PC1 on a Dabao): don't go ahead, and say so.
     Refused,
     /// The service did not answer.
     NoAnswer,
