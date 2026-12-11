@@ -25,7 +25,8 @@ it with `tiffin install github:you/hello` (the `tiffin` CLI: `uv tool install ti
 | [`tiffin-manifest`](crates/tiffin-manifest) | The signed app manifest the device verifies |
 | [`docker/`](docker) | A builder image with everything installed |
 
-Docs: [developer guide](docs/developer-guide.md), [app ABI](docs/app-abi.md) (what the device
-offers, byte by byte), [package and index format](docs/package-format.md).
+Docs: [Build apps](https://tiffin.akuti.xyz/docs/develop/overview/) (start with [your first app](https://tiffin.akuti.xyz/docs/develop/first-app/)),
+[App API](https://tiffin.akuti.xyz/docs/reference/app-api/), [App ABI](https://tiffin.akuti.xyz/docs/reference/app-abi/) (what the device offers, byte by byte),
+[package format](https://tiffin.akuti.xyz/docs/reference/package-format/), [app indexes](https://tiffin.akuti.xyz/docs/reference/app-index/).
 
 License: Apache-2.0.
