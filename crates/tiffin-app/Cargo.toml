@@ -14,8 +14,8 @@ default = ["heap"]
 heap = ["dep:tiffin-dlmalloc"]
 
 [dependencies]
-tiffin-manifest = { path = "../tiffin-manifest", version = "0.1.0" }
-tiffin-dlmalloc = { path = "../tiffin-dlmalloc", version = "0.1.0", optional = true }
+tiffin-manifest = { path = "../tiffin-manifest", version = "0.2.0" }
+tiffin-dlmalloc = { path = "../tiffin-dlmalloc", version = "0.2.0", optional = true }
 log = "0.4.14"
 zeroize = "1.7.0"
 

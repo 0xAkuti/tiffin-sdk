@@ -81,7 +81,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cargo-tiffin"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom",
@@ -648,7 +648,7 @@ dependencies = [
 
 [[package]]
 name = "tiffin-app"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "log",
  "tiffin-dlmalloc",
@@ -661,11 +661,11 @@ dependencies = [
 
 [[package]]
 name = "tiffin-dlmalloc"
-version = "0.1.1"
+version = "0.2.0"
 
 [[package]]
 name = "tiffin-manifest"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "digest",
  "sha2",
