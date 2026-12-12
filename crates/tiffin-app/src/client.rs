@@ -40,6 +40,15 @@ pub struct Request {
     pub payload: Zeroizing<Vec<u8>>,
 }
 
+/// A wallet key's public half ([`App::wallet_public`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct WalletPublic {
+    /// SEC1 uncompressed: 4, x, y.
+    pub key: [u8; 65],
+    /// With the key, what wallets call the extended public key (xpub).
+    pub chain_code: [u8; 32],
+}
+
 /// Connections to the key service and the USB router. Keep one for the life of the program:
 /// a process shares one connection per service, so dropping it doesn't disconnect.
 pub struct App {
@@ -171,28 +180,57 @@ impl App {
         }
     }
 
-    /// The node at `path` of the device's BIP39 seed on `curve` (private key || chain code):
-    /// BIP32 on secp256k1, SLIP-10 on ed25519 and P-256. Every step hardened, written with
-    /// [`crate::h`]: `&[h(44), h(501), h(0), h(0)]` is `m/44'/501'/0'/0'`. It is the key other
-    /// wallets make from the same recovery phrase; derive non-hardened steps below it
-    /// yourself (`.../0/0` on secp256k1). The app's manifest must name the path or one above it
-    /// on that curve (`wallets` in `[package.metadata.tiffin]`): `NoPermission` otherwise.
-    /// `BadInput` for a step without the hardened bit or more than
-    /// [`wire::wallet_op::MAX_DEPTH`] steps.
-    pub fn wallet_node(&self, curve: crate::Curve, path: &[u32]) -> Result<Zeroizing<[u8; 64]>, KeyError> {
-        if path.len() > wire::wallet_op::MAX_DEPTH || path.iter().any(|&i| i & crate::HARDENED == 0) {
+    fn wallet_op(&self, curve: crate::Curve, op: u8, path: &[u32], input: &[u8]) -> Result<[u8; wire::wallet_op::MAX_OUTPUT], KeyError> {
+        if path.len() > wire::wallet_op::MAX_DEPTH {
             return Err(KeyError::BadInput);
         }
         let mut p = Page::new().map_err(|_| KeyError::NoAnswer)?;
-        wire::wallet_op::request(p.bytes(), curve as u8, path);
-        p.lend_mut(self.keys, wire::OP_WALLET_NODE).map_err(|_| KeyError::NoAnswer)?;
+        wire::wallet_op::request(p.bytes(), curve as u8, op, path, input);
+        p.lend_mut(self.keys, wire::OP_WALLET).map_err(|_| KeyError::NoAnswer)?;
         let (r, out) = wire::wallet_op::result(p.bytes());
-        let node = Zeroizing::new(out);
         p.bytes()[..wire::wallet_op::LEN].fill(0);
         match KeyError::from_word(r) {
-            None => Ok(node),
+            None => Ok(out),
             Some(e) => Err(e),
         }
+    }
+
+    /// The public key at `path` of the device's BIP39 seed on `curve`: the account other wallets
+    /// make from the same recovery phrase. Steps hardened where written with [`crate::h`]:
+    /// `&[h(44), h(60), h(0), 0, 0]` is `m/44'/60'/0'/0/0`. The app's manifest must name the path
+    /// or one above it on that curve (`wallets` in `[package.metadata.tiffin]`, every step
+    /// hardened): `NoPermission` otherwise. Only [`crate::Curve::Secp256k1`] (BIP32) so far.
+    /// Wallet keys never leave the key service: it signs for the app
+    /// ([`Self::wallet_sign`], [`Self::wallet_sign_schnorr`], [`Self::wallet_ecdh`]).
+    pub fn wallet_public(&self, curve: crate::Curve, path: &[u32]) -> Result<WalletPublic, KeyError> {
+        let out = self.wallet_op(curve, wire::wallet_op::PUBLIC, path, &[])?;
+        Ok(WalletPublic { key: out[..65].try_into().unwrap(), chain_code: out[65..97].try_into().unwrap() })
+    }
+
+    /// ECDSA signature of a 32-byte `hash` with the key at `path` (RFC 6979 nonce, low s): r || s
+    /// and the recovery id (Ethereum's `v` is 27 + it). Ask for the owner's touch first
+    /// ([`Self::wait_for_press`]): the key service signs whatever the app asks.
+    pub fn wallet_sign(&self, curve: crate::Curve, path: &[u32], hash: &[u8; 32]) -> Result<([u8; 64], u8), KeyError> {
+        let out = self.wallet_op(curve, wire::wallet_op::SIGN_ECDSA, path, hash)?;
+        Ok((out[..64].try_into().unwrap(), out[64]))
+    }
+
+    /// BIP340 Schnorr signature of a 32-byte `msg` with the key at `path` (`aux`: 32 fresh random
+    /// bytes, [`Self::random`]).
+    pub fn wallet_sign_schnorr(&self, curve: crate::Curve, path: &[u32], msg: &[u8; 32], aux: &[u8; 32]) -> Result<[u8; 64], KeyError> {
+        let out = self.wallet_op(curve, wire::wallet_op::SIGN_SCHNORR, path, &[&msg[..], &aux[..]].concat())?;
+        Ok(out[..64].try_into().unwrap())
+    }
+
+    /// The x coordinate of the point the key at `path` shares with `peer` (32 bytes x-only, the
+    /// even point, as Nostr writes keys; or 33 or 65 bytes SEC1): what ECDH schemes such as
+    /// NIP-44 hash into a key.
+    pub fn wallet_ecdh(&self, curve: crate::Curve, path: &[u32], peer: &[u8]) -> Result<Zeroizing<[u8; 32]>, KeyError> {
+        if !matches!(peer.len(), 32 | 33 | 65) {
+            return Err(KeyError::BadInput);
+        }
+        let out = Zeroizing::new(self.wallet_op(curve, wire::wallet_op::ECDH, path, peer)?);
+        Ok(Zeroizing::new(out[..32].try_into().unwrap()))
     }
 
     fn data_op(&self, op: u8, id: u16, data: &[u8]) -> Result<Zeroizing<Vec<u8>>, DataError> {

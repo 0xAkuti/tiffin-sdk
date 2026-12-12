@@ -34,8 +34,9 @@ pub const OP_P256_SIGN: usize = 8203;
 pub const OP_RANDOM: usize = 8204;
 /// The app's records on the device (layout in [`data`]).
 pub const OP_DATA: usize = 8205;
-/// The app's wallet branch of the device's BIP39 seed (layout in [`wallet_op`]).
-pub const OP_WALLET_NODE: usize = 8206;
+/// Keys of the device's BIP39 seed at the app's wallet paths, used inside the key service
+/// (layout in [`wallet_op`]). 8206 handed out the node itself, on firmware before 2026.12.12.4.
+pub const OP_WALLET: usize = 8207;
 /// USB router opcodes (lent page, `PAGE` bytes).
 pub const OP_FRAME_LISTEN: usize = 1280;
 pub const OP_FRAME_REPLY: usize = 1281;
@@ -161,27 +162,48 @@ pub mod random_op {
     pub fn result(page: &[u8]) -> (u32, [u8; 32]) { (super::u32_at(page, 0), page[4..36].try_into().unwrap()) }
 }
 
-/// `OP_WALLET_NODE` page: result u32 at 0, curve u8 at 4 (`tiffin_manifest::Curve`), depth u8
-/// at 5, 2 zero bytes, the path's indexes u32 from 8 ([`wallet_op::MAX_DEPTH`], with the hardened
-/// bit), the node (private key || chain code, 64 bytes) at [`wallet_op::NODE`].
+/// `OP_WALLET` page: result u32 at 0, curve u8 at 4 (`tiffin_manifest::Curve`), depth u8 at 5,
+/// op u8 at 6, input length u8 at 7, the path's indexes u32 from 8 ([`wallet_op::MAX_DEPTH`], with
+/// the hardened bit where hardened), the input at [`wallet_op::INPUT`], the output at
+/// [`wallet_op::OUTPUT`].
+///
+/// | Op | Input | Output |
+/// | --- | --- | --- |
+/// | 1 public | - | public key (65, SEC1 uncompressed), chain code (32) |
+/// | 2 ECDSA | hash (32) | r, s (64, low s, RFC 6979 nonce), recovery id u8 |
+/// | 3 BIP340 | message (32), aux random (32) | signature (64) |
+/// | 4 ECDH | peer public key (32 x-only, 33 or 65 SEC1) | x of the shared point (32) |
 pub mod wallet_op {
     /// Most steps of a path.
     pub const MAX_DEPTH: usize = 10;
-    pub const NODE: usize = 8 + 4 * MAX_DEPTH;
-    pub const LEN: usize = NODE + 64;
+    pub const PUBLIC: u8 = 1;
+    pub const SIGN_ECDSA: u8 = 2;
+    pub const SIGN_SCHNORR: u8 = 3;
+    pub const ECDH: u8 = 4;
+    pub const INPUT: usize = 8 + 4 * MAX_DEPTH;
+    pub const MAX_INPUT: usize = 65;
+    pub const OUTPUT: usize = INPUT + MAX_INPUT;
+    pub const MAX_OUTPUT: usize = 97;
+    pub const LEN: usize = OUTPUT + MAX_OUTPUT;
 
-    /// `path`: at most [`MAX_DEPTH`] indexes, with the hardened bit.
-    pub fn request(page: &mut [u8], curve: u8, path: &[u32]) {
+    /// `path`: at most [`MAX_DEPTH`] indexes; `input`: at most [`MAX_INPUT`] bytes.
+    pub fn request(page: &mut [u8], curve: u8, op: u8, path: &[u32], input: &[u8]) {
         page[..LEN].fill(0);
         page[0..4].copy_from_slice(&super::KEY_NO_ANSWER.to_le_bytes());
         page[4] = curve;
         page[5] = path.len().min(MAX_DEPTH) as u8;
+        page[6] = op;
+        let n = input.len().min(MAX_INPUT);
+        page[7] = n as u8;
         for (i, ix) in path.iter().take(MAX_DEPTH).enumerate() {
             page[8 + 4 * i..12 + 4 * i].copy_from_slice(&ix.to_le_bytes());
         }
+        page[INPUT..INPUT + n].copy_from_slice(&input[..n]);
     }
 
-    pub fn result(page: &[u8]) -> (u32, [u8; 64]) { (super::u32_at(page, 0), page[NODE..LEN].try_into().unwrap()) }
+    pub fn result(page: &[u8]) -> (u32, [u8; MAX_OUTPUT]) {
+        (super::u32_at(page, 0), page[OUTPUT..LEN].try_into().unwrap())
+    }
 }
 
 /// `OP_DATA` page (`docs/app-abi.md`): result u32 at 0, op u8 at 4, record id u16 at 6,

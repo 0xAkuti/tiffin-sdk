@@ -30,7 +30,7 @@ pub mod wire;
 #[cfg(target_os = "xous")]
 mod client;
 #[cfg(target_os = "xous")]
-pub use client::{App, Keccak, Request, init};
+pub use client::{App, Keccak, Request, WalletPublic, init};
 
 /// The app's heap: gives free memory back to the kernel (feature `heap`, on by default), so
 /// other apps can use it after this one's busiest moment. [`HEAP`]`.trim(0)` gives back what it
@@ -42,7 +42,7 @@ pub static HEAP: tiffin_dlmalloc::Heap = tiffin_dlmalloc::Heap::new();
 
 /// Permission bits (`Identity::permissions`, `[package.metadata.tiffin] permissions`).
 pub use tiffin_manifest::perm;
-/// The curve of a wallet path ([`App::wallet_node`]).
+/// The curve of a wallet path ([`App::wallet_public`]).
 pub use tiffin_manifest::Curve;
 
 /// The hardened bit of a BIP32 / SLIP-10 index.
