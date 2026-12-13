@@ -10,17 +10,23 @@
 
 use digest::Digest;
 
+pub mod usb;
+
 /// Tag name in the detached-app image. Tag data: `u32le(index)` then the manifest bytes.
 pub const TAG: [u8; 4] = *b"TfnA";
-/// Size of a serialized manifest: the fields, the signature, then the wallet paths.
-pub const LEN: usize = 240 + wallet::AREA;
+/// Size of a serialized manifest: the fields, the signature, the wallet paths, then the USB
+/// declarations.
+pub const LEN: usize = 240 + wallet::AREA + usb::AREA;
+/// Where the USB declarations start.
+const USB_AT: usize = 240 + wallet::AREA;
 /// Size of the tag data: the app index, then the manifest.
 pub const TAG_LEN: usize = 4 + LEN;
 /// The manifest format: permissions are a u16 at offset 8, then the RAM the app may hold beyond
 /// its image, in 4 KiB pages (u16, nonzero): heap, stacks and what it maps. Its code and data
 /// are counted from the image (Tiffin `docs/ram.md`). After the signature, the wallet paths
-/// ([`wallet`]), signed with the rest. Formats 1 and 2 are no longer accepted.
-pub const FORMAT: u32 = 3;
+/// ([`wallet`]) and the USB declarations ([`usb`]), signed with the rest. Formats 1 to 3 are no
+/// longer accepted.
+pub const FORMAT: u32 = 4;
 /// RAM page size for [`Manifest::ram_bytes`].
 pub const RAM_PAGE: usize = 4096;
 /// The least RAM an app may hold beyond its image: a page of stack and a page of heap.
@@ -36,7 +42,7 @@ const MSG_DOMAIN: &[u8] = b"tiffin.app.v1\0";
 pub const CODE_DOMAIN: &[u8] = b"tiffin.code.v1\0";
 const ID_DOMAIN: &[u8] = b"tiffin.id.v1\0";
 /// Longest signed message (`signed_message`).
-pub const MAX_MESSAGE: usize = MSG_DOMAIN.len() + 16 + MAX_APP_ID + 32 + 64 + wallet::AREA;
+pub const MAX_MESSAGE: usize = MSG_DOMAIN.len() + 16 + MAX_APP_ID + 32 + 64 + wallet::AREA + usb::AREA;
 
 /// Section flag (in the top byte of `size_and_flags`): the section has no bytes in the image.
 pub const SECTION_NOCOPY: u32 = 1 << 25;
@@ -49,16 +55,14 @@ pub mod perm {
     pub const USB_FRAMES: u32 = 1 << 1;
     /// The app may ask for a touch (user presence).
     pub const USER_PRESENCE: u32 = 1 << 2;
-    /// The app is the device's FIDO security key: it gets the FIDO HID interface (browsers'
-    /// WebAuthn traffic). Only one running app can hold it.
-    pub const FIDO: u32 = 1 << 3;
     /// The app may keep small records on the device (`docs/app-data.md`), sealed for it.
     pub const STORAGE: u32 = 1 << 4;
-    /// The app gets the Ledger-compatible HID interface (usage page 0xFFA0, APDUs in Ledger's
-    /// HID framing), selected by the installed app at boot. Changes the device USB identity.
-    pub const LEDGER_HID: u32 = 1 << 5;
-    // Bits 6 and 7 were the Ethereum and Nostr branches of the seed, now wallet paths
-    // ([`super::wallet`]). Unused: a manifest with either is refused.
+    /// The app declares USB interfaces ([`super::usb`]): set exactly when its USB area has
+    /// entries.
+    pub const USB: u32 = 1 << 6;
+    // Bits 3 and 5 were the FIDO and Ledger interfaces (format 3), now USB declarations; bit 7
+    // was the Nostr branch of the seed, now a wallet path ([`super::wallet`]). A manifest with
+    // any of them is refused.
 
     // System permissions, for development tools like dabao-console. They replace trust by
     // position in the image; only the owner's bundle signature decides who gets them.
@@ -78,9 +82,8 @@ pub mod perm {
         ("keys", KEYS),
         ("usb-frames", USB_FRAMES),
         ("user-presence", USER_PRESENCE),
-        ("fido", FIDO),
         ("storage", STORAGE),
-        ("ledger-hid", LEDGER_HID),
+        ("usb", USB),
         ("host-console", HOST_CONSOLE),
         ("reset", RESET),
         ("keystore-admin", KEYSTORE_ADMIN),
@@ -88,7 +91,7 @@ pub mod perm {
     ];
 
     /// Every permission a manifest may ask for; any other bit is refused.
-    pub const ALL: u32 = KEYS | USB_FRAMES | USER_PRESENCE | FIDO | STORAGE | LEDGER_HID | HOST_CONSOLE | RESET | KEYSTORE_ADMIN | IO;
+    pub const ALL: u32 = KEYS | USB_FRAMES | USER_PRESENCE | STORAGE | USB | HOST_CONSOLE | RESET | KEYSTORE_ADMIN | IO;
 }
 
 /// Wallet paths: branches of the device's BIP39 seed the key service hands to the app (Tiffin
@@ -231,6 +234,9 @@ pub enum Error {
     /// past its depth), unused ones before used ones, too many, or one that is another or below
     /// it.
     Wallet,
+    /// USB declarations that don't parse ([`usb::Usb::parse`]), or the `usb` permission without
+    /// declarations or declarations without it.
+    Usb(usb::UsbError),
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -247,6 +253,8 @@ pub struct Manifest {
     pub signature: [u8; 64],
     /// The wallet paths, used ones first.
     wallets: [Option<WalletPath>; wallet::SLOTS],
+    /// The USB interfaces it declares.
+    usb: usb::Usb,
 }
 
 impl core::fmt::Debug for Manifest {
@@ -257,6 +265,7 @@ impl core::fmt::Debug for Manifest {
             .field("permissions", &self.permissions)
             .field("ram_pages", &self.ram_pages)
             .field("wallets", &self.wallets)
+            .field("usb", &self.usb)
             .finish_non_exhaustive()
     }
 }
@@ -302,8 +311,19 @@ impl Manifest {
             code_hash,
             signature: [0u8; 64],
             wallets: [None; wallet::SLOTS],
+            usb: usb::Usb::default(),
         })
     }
+
+    /// Declares `usb` (sets or clears the `usb` permission to match).
+    pub fn with_usb(mut self, usb: usb::Usb) -> Self {
+        self.permissions = if usb.is_empty() { self.permissions & !perm::USB } else { self.permissions | perm::USB };
+        self.usb = usb;
+        self
+    }
+
+    /// The USB interfaces it declares.
+    pub fn usb(&self) -> &usb::Usb { &self.usb }
 
     /// Names `paths` (up to [`wallet::SLOTS`]), in that order. Refused if one path is another
     /// or below it.
@@ -373,11 +393,15 @@ impl Manifest {
             code_hash: [0u8; 64],
             signature: [0u8; 64],
             wallets: [None; wallet::SLOTS],
+            usb: usb::Usb::parse(&b[USB_AT..LEN]).map_err(Error::Usb)?,
         };
+        if m.usb.is_empty() == (permissions & perm::USB != 0) {
+            return Err(Error::Usb(usb::UsbError::Encoding));
+        }
         m.dev_pubkey.copy_from_slice(&b[80..112]);
         m.code_hash.copy_from_slice(&b[112..176]);
         m.signature.copy_from_slice(&b[176..240]);
-        for (i, slot) in b[240..].chunks_exact(wallet::SLOT_LEN).enumerate() {
+        for (i, slot) in b[240..USB_AT].chunks_exact(wallet::SLOT_LEN).enumerate() {
             m.wallets[i] = WalletPath::decode(slot)?;
         }
         m.check_wallets()?;
@@ -416,7 +440,8 @@ impl Manifest {
         b[80..112].copy_from_slice(&self.dev_pubkey);
         b[112..176].copy_from_slice(&self.code_hash);
         b[176..240].copy_from_slice(&self.signature);
-        self.write_wallets(&mut b[240..LEN]);
+        self.write_wallets(&mut b[240..USB_AT]);
+        b[USB_AT..LEN].copy_from_slice(&self.usb.to_bytes());
     }
 
     /// `TfnA` tag data: the app index, then the manifest.
@@ -455,6 +480,7 @@ impl Manifest {
         let mut w = [0u8; wallet::AREA];
         self.write_wallets(&mut w);
         put(&w);
+        put(&self.usb.to_bytes());
         (m, n)
     }
 
@@ -607,7 +633,7 @@ mod tests {
     #[test]
     fn rejects_bad_fields() {
         let mut b = sample().to_bytes();
-        b[0] = 4;
+        b[0] = 3;
         assert_eq!(Manifest::parse(&b), Err(Error::Format));
         let mut b = sample().to_bytes();
         b[16] = b'A';
@@ -641,18 +667,18 @@ mod tests {
     }
 
     #[test]
-    fn format_3_only() {
+    fn format_4_only() {
         let m = Manifest::new(b"a.b", 1, 0, 144 * 1024, [0; 32], [0; 64]).unwrap();
         assert_eq!((m.format, m.ram_bytes(), m.wallets().count()), (FORMAT, 144 * 1024, 0));
-        // formats 1 and 2 are refused, at their own length too
-        for f in [1u8, 2] {
+        // formats 1 to 3 are refused, at their own lengths too
+        for (f, len) in [(1u8, 240), (2, 240), (3, 240 + wallet::AREA)] {
             let mut b = m.to_bytes();
             b[0] = f;
             assert_eq!(Manifest::parse(&b), Err(Error::Format));
-            assert_eq!(Manifest::parse(&b[..240]), Err(Error::Format));
+            assert_eq!(Manifest::parse(&b[..len]), Err(Error::Format));
         }
-        // the old wallet bits and any other unknown permission
-        for bit in [6, 7, 12, 15] {
+        // the old FIDO, Ledger and wallet bits and any other unknown permission
+        for bit in [3, 5, 7, 12, 15] {
             assert_eq!(Manifest::new(b"a.b", 1, 1 << bit, 4096, [0; 32], [0; 64]), Err(Error::Ram));
             let mut b = m.to_bytes();
             b[8 + bit / 8] |= 1 << (bit % 8);
@@ -766,6 +792,11 @@ mod tests {
             Manifest::new(b"io.github.0xakuti.tiffin.agf", 3, perm::KEYS, 256 * 1024, [7u8; 32], [9u8; 64]).unwrap(),
             Manifest { dev_pubkey: [8u8; 32], ..base.clone() },
             Manifest { code_hash: [1u8; 64], ..base.clone() },
+            base.clone().with_usb({
+                let mut u = usb::Usb::default();
+                u.push_ledger().unwrap();
+                u
+            }),
         ];
         for v in variants {
             let (m, n) = v.signed_message();
@@ -774,6 +805,34 @@ mod tests {
         // the signature itself is not signed
         let (m, n) = Manifest { signature: [0; 64], ..base }.signed_message();
         assert_eq!(&m[..n], &m0[..n0]);
+    }
+
+    #[test]
+    fn usb_declarations_round_trip_with_their_permission() {
+        let mut u = usb::Usb::default();
+        u.push_hid(usb::preset::SECURITY_KEY).unwrap();
+        u.push_smart_card(&[0xD2, 0x76, 0, 1, 0x24, 1]).unwrap();
+        let m = sample().with_usb(u.clone());
+        assert_eq!(m.permissions, perm::KEYS | perm::USB);
+        let b = m.to_bytes();
+        assert_eq!(b.len(), LEN);
+        assert_eq!(&b[USB_AT..], &u.to_bytes()[..]);
+        let back = Manifest::parse(&b).unwrap();
+        assert_eq!(back.usb(), &u);
+        assert_eq!(back, m);
+        // the permission without declarations, and declarations without the permission
+        let mut no_perm = b;
+        no_perm[8] &= !(perm::USB as u8);
+        assert_eq!(Manifest::parse(&no_perm), Err(Error::Usb(usb::UsbError::Encoding)));
+        let mut empty = sample().to_bytes();
+        empty[8] |= perm::USB as u8;
+        assert_eq!(Manifest::parse(&empty), Err(Error::Usb(usb::UsbError::Encoding)));
+        // a bad area
+        let mut bad = b;
+        bad[USB_AT + 5] = usb::Class::Keyboard as u8;
+        assert_eq!(Manifest::parse(&bad), Err(Error::Usb(usb::UsbError::Encoding)));
+        // clearing the declarations clears the permission
+        assert_eq!(m.with_usb(usb::Usb::default()).permissions, perm::KEYS);
     }
 
     #[test]
