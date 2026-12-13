@@ -314,7 +314,11 @@ impl App {
 
     /// Sends one report to the computer on USB declaration `index`: an input report of the HID
     /// interface (its report ID first, if it has them; at most 64 bytes), or 64 bytes of the
-    /// Ledger channel.
+    /// Ledger channel. A keyboard or mouse report that presses or moves anything needs the person:
+    /// it fails with [`HidError::NeedsTouch`] unless the app's last approved touch
+    /// ([`wait_for_press`](Self::wait_for_press) and the like) or its last such report was within
+    /// 10 seconds, or its touch window is open. An all-zero report (everything released) always
+    /// goes.
     pub fn usb_send(&self, index: usize, report: &[u8]) -> Result<(), HidError> {
         self.port_op(wire::OP_USB_SEND, 0, index as u16, report).map(|_| ())
     }

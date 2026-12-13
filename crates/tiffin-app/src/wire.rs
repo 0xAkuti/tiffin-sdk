@@ -291,7 +291,7 @@ pub mod hid {
     pub fn read(p: &[u8]) -> (u32, [u8; REPORT]) { (super::u32_at(p, 0), p[DATA..LEN].try_into().unwrap()) }
 }
 
-/// Port page (`OP_USB_*`, `OP_APDU_*`): code u32 (as [`hid`], and [`port::TOO_LONG`]), arg u32
+/// Port page (`OP_USB_*`, `OP_APDU_*`): code u32 (as [`hid`], and [`port::TOO_LONG`], [`port::NEEDS_TOUCH`]), arg u32
 /// (a receive's timeout in ms: 0 answers at once, `u32::MAX` waits for ever), index u16 (the
 /// declaration: which `[[package.metadata.tiffin.usb]]` table, counted from 0), len u16, data.
 /// A received APDU comes with the index of the applet the computer selected.
@@ -304,6 +304,8 @@ pub mod port {
     pub const LEN: usize = DATA + MAX_DATA;
     /// A report longer than the interface's, or an APDU longer than `MAX_DATA`.
     pub const TOO_LONG: u32 = 7;
+    /// A keyboard or mouse report that acts on the computer, with no touch for it.
+    pub const NEEDS_TOUCH: u32 = 8;
 
     pub fn write(p: &mut [u8], code: u32, arg: u32, index: u16, data: &[u8]) {
         let n = data.len().min(MAX_DATA);

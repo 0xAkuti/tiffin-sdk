@@ -188,6 +188,10 @@ pub enum HidError {
     Busy,
     /// The owner refused on the device (a touch of PC1 on a Dabao): don't go ahead, and say so.
     Refused,
+    /// A keyboard or mouse report that presses a key or button or moves, and no touch for it:
+    /// such reports go only within 10 seconds of the app's last approved touch or of its last
+    /// such report, or while its touch window is open. Wait for a press, then send it again.
+    NeedsTouch,
     /// The service did not answer.
     NoAnswer,
 }
@@ -203,6 +207,7 @@ impl HidError {
             wire::hid::BUSY => Some(Self::Busy),
             wire::hid::REFUSED => Some(Self::Refused),
             wire::port::TOO_LONG => Some(Self::TooLong),
+            wire::port::NEEDS_TOUCH => Some(Self::NeedsTouch),
             _ => Some(Self::NoAnswer),
         }
     }
