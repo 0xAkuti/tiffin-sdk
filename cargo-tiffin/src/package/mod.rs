@@ -5,7 +5,7 @@
 //! | File | What |
 //! | --- | --- |
 //! | `tiffin-package.json` | [`Meta`]: name, app id, version, description, RAM |
-//! | `manifest.bin` | the developer-signed manifest (app id, version, permissions, RAM, code hash, wallet paths; 464 bytes) |
+//! | `manifest.bin` | the developer-signed manifest (app id, version, permissions, RAM, code hash, wallet paths, USB declarations; 976 bytes) |
 //! | `app.img` | the runtime image the device loads (`"TFNI"`, entry, sections, data) |
 //! | `app.elf` | the ELF |
 //! | `host.json` | the computer side ([`cli::validate_host`]): the app's name for people, its commands and screen |
@@ -26,6 +26,7 @@ use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
 
+pub use tiffin_manifest::usb::{Class, Entry, Kind, Usb, UsbError};
 pub use tiffin_manifest::{perm, wallet, Curve, Manifest, WalletPath, RAM_PAGE};
 
 /// Magic of a runtime image.
@@ -172,14 +173,61 @@ pub fn perm_help(name: &str) -> &'static str {
         "usb-frames" => "talk to programs on the computer it is plugged into, through the USB router",
         "user-presence" => "ask you to touch the device (or press its button)",
         "storage" => "keep its own data on the device (sealed: only it can read it)",
-        "fido" => "be your FIDO security key: browsers use it to register and sign in to websites",
-        "ledger-hid" => "change the USB identity of the whole Dabao so wallets can use it as a Ledger",
+        "usb" => "USB interfaces of its own on the computer: the usb lines below",
         "host-console" => "SYSTEM: the USB console and keystrokes to the computer",
         "reset" => "SYSTEM: reset the device",
         "keystore-admin" => "SYSTEM: raw key store operations",
         "io" => "SYSTEM: the BIO cores and the I/O pins",
         _ => "unknown permission",
     }
+}
+
+/// The report descriptor of a preset (`hid = "keyboard"`).
+pub fn usb_preset(name: &str) -> Option<&'static [u8]> { tiffin_manifest::usb::preset::by_name(name) }
+
+/// What a USB declaration is, for people deciding whether to install the app.
+pub fn usb_label(e: &Entry) -> String {
+    match (e.kind, e.class) {
+        (Kind::Hid, Some(c)) => {
+            let (name, line) = match c {
+                Class::SecurityKey => ("Security key", "browsers sign in to websites with it"),
+                Class::Keyboard => ("Keyboard", "SENSITIVE: it can type on the computer"),
+                Class::Mouse => ("Mouse", "SENSITIVE: it can move the pointer and click"),
+                Class::MediaKeys => ("Media keys", "SENSITIVE: it can press volume, media and launch keys"),
+                Class::Vendor => ("Vendor HID", "programs that know it can talk to it"),
+            };
+            format!("{name}: {line} ({}-byte report descriptor)", e.body.len())
+        }
+        (Kind::SmartCard, _) => format!("Smart card: applet {} for programs that use smart cards", hex(e.body).to_uppercase()),
+        (Kind::Ledger, _) => "Ledger: the whole Dabao uses Ledger's USB IDs so wallets find it".to_string(),
+        _ => "unknown".to_string(),
+    }
+}
+
+/// Why a USB declaration was refused.
+pub fn usb_error(e: UsbError) -> String {
+    match e {
+        UsbError::TooMany => format!("at most {} declarations, {} bytes in all", tiffin_manifest::usb::MAX_ENTRIES, tiffin_manifest::usb::AREA - 4),
+        UsbError::TooLong => format!("a report descriptor is 1 to {} bytes", tiffin_manifest::usb::MAX_REPORT_DESCRIPTOR),
+        UsbError::Descriptor(at) => format!("the report descriptor doesn't parse at byte {at} (long items, unbalanced collections, main items outside a collection or a report ID after reports without one)"),
+        UsbError::Usage(page, usage) => format!(
+            "a top-level collection with usage page {page:#06x}, usage {usage:#06x}: apps may declare security keys (0xf1d0), keyboards, mice, media keys and vendor pages 0xff00-0xffff except 0xff42 and 0xffa0"
+        ),
+        UsbError::Report => format!("a report is longer than {} bytes", tiffin_manifest::usb::MAX_REPORT),
+        UsbError::SecurityKey => "a security key's descriptor has only the FIDO collection, 64-byte reports each way and no report IDs".into(),
+        UsbError::Aid => format!("an AID is {} to {} bytes", tiffin_manifest::usb::MIN_AID, tiffin_manifest::usb::MAX_AID),
+        UsbError::Duplicate => "declared twice: one security key, one Ledger, and no AID that starts another".into(),
+        UsbError::Encoding => "malformed declarations".into(),
+    }
+}
+
+/// Hex digits, spaces allowed between bytes.
+pub fn parse_hex(text: &str) -> Option<Vec<u8>> {
+    let t: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    if t.is_empty() || t.len() % 2 != 0 {
+        return None;
+    }
+    (0..t.len()).step_by(2).map(|i| u8::from_str_radix(t.get(i..i + 2)?, 16).ok()).collect()
 }
 
 /// A wallet path as people write it: `m/84'/0'` (secp256k1), `ed25519:m/44'/501'` or
@@ -376,6 +424,7 @@ pub fn sign_manifest(
     app_id: &str,
     app_version: u32,
     permissions: u32,
+    usb: &Usb,
     wallets: &[WalletPath],
     ram: usize,
     code_hash: [u8; 64],
@@ -385,7 +434,7 @@ pub fn sign_manifest(
     }
     let mut m = Manifest::new(app_id.as_bytes(), app_version, permissions, ram, key.verifying_key().to_bytes(), code_hash)
         .map_err(|e| format!("manifest: {e:?}"))?;
-    m = m.with_wallets(wallets).map_err(|e| format!("manifest: wallet paths: {e:?}"))?;
+    m = m.with_wallets(wallets).map_err(|e| format!("manifest: wallet paths: {e:?}"))?.with_usb(usb.clone());
     let (msg, n) = m.signed_message();
     m.signature = key.sign(&msg[..n]).to_bytes();
     Ok(m)
@@ -435,6 +484,7 @@ impl Package {
         key: &SigningKey,
         mut meta: Meta,
         permissions: u32,
+        usb: &Usb,
         wallets: &[WalletPath],
         elf: Vec<u8>,
         mut host: serde_json::Value,
@@ -475,7 +525,7 @@ impl Package {
             return Err(format!("ram = {} KiB: an app needs at least {} KiB for its stack and heap", meta.ram / 1024, tiffin_manifest::MIN_BEYOND / 1024));
         }
         check_wallets(wallets)?;
-        let manifest = sign_manifest(key, &meta.app_id, meta.app_version, permissions, wallets, meta.ram, image_code_hash(&image)?)?;
+        let manifest = sign_manifest(key, &meta.app_id, meta.app_version, permissions, usb, wallets, meta.ram, image_code_hash(&image)?)?;
         meta.format = FORMAT;
         let meta_json = serde_json::to_vec_pretty(&meta).map_err(|e| e.to_string())?;
         let manifest_bytes = manifest.to_bytes().to_vec();
@@ -718,7 +768,7 @@ mod tests {
         assert!(check_wallets(&[btc, k1(&[84, 0, 1])]).is_err());
         assert!(check_wallets(&(0..9).map(|c| k1(&[44, c])).collect::<Vec<_>>()).is_err());
         let key = SigningKey::from_bytes(&[7; 32]);
-        let m = sign_manifest(&key, "com.example.btc", 1, perm::KEYS, &[btc, sol], 4096, [1; 64]).unwrap();
+        let m = sign_manifest(&key, "com.example.btc", 1, perm::KEYS, &Usb::default(), &[btc, sol], 4096, [1; 64]).unwrap();
         assert!(manifest_signature_ok(&m));
         let back = Manifest::parse(&m.to_bytes()).unwrap();
         assert_eq!(back.wallets().collect::<Vec<_>>(), vec![btc, sol]);
@@ -742,7 +792,7 @@ mod tests {
         assert!(parse_ram("0K").is_err());
         assert!(parse_ram("lots").is_err());
         let key = SigningKey::from_bytes(&[7; 32]);
-        let m = sign_manifest(&key, "com.example.hello", 1000, 3, &[], 320 * 1024, [1; 64]).unwrap();
+        let m = sign_manifest(&key, "com.example.hello", 1000, 3, &Usb::default(), &[], 320 * 1024, [1; 64]).unwrap();
         assert!(manifest_signature_ok(&m));
         assert_eq!(m.ram_bytes(), 320 * 1024);
         let mut img = IMAGE_MAGIC.to_vec();
@@ -757,11 +807,11 @@ mod tests {
     #[test]
     fn manifest_sign_verify() {
         let key = SigningKey::from_bytes(&[7; 32]);
-        let mut m = sign_manifest(&key, "com.example.hello", 1000, 3, &[], 4096, [1; 64]).unwrap();
+        let mut m = sign_manifest(&key, "com.example.hello", 1000, 3, &Usb::default(), &[], 4096, [1; 64]).unwrap();
         assert!(manifest_signature_ok(&m));
         m.permissions |= perm::USER_PRESENCE;
         assert!(!manifest_signature_ok(&m));
-        assert!(sign_manifest(&key, "Com.Example", 1, 0, &[], 4096, [0; 64]).is_err());
-        assert!(sign_manifest(&key, "com.example", 1, 0, &[], 0, [0; 64]).is_err());
+        assert!(sign_manifest(&key, "Com.Example", 1, 0, &Usb::default(), &[], 4096, [0; 64]).is_err());
+        assert!(sign_manifest(&key, "com.example", 1, 0, &Usb::default(), &[], 0, [0; 64]).is_err());
     }
 }

@@ -304,6 +304,8 @@ struct AppPkg {
     bin: String,
     meta: Meta,
     permissions: u32,
+    /// `usb`: the USB interfaces it declares
+    usb: package::Usb,
     /// `wallets`: the wallet paths it may use (`m/84'/0'`, `ed25519:m/44'/501'`, ...)
     wallets: Vec<package::WalletPath>,
     /// `host.json`: the app's name for people, its commands and screen.
@@ -344,6 +346,8 @@ fn workspace() -> Res<Workspace> {
             None => package::app_version(&version).map_err(err)?,
         };
         let permissions = permissions(b).map_err(err)?;
+        let dir = Path::new(&s(&p, "manifest_path")).with_file_name("");
+        let usb = usb_declarations(b, &dir).map_err(err)?;
         let wallets = match b.get("wallets") {
             Some(Value::Array(a)) => a
                 .iter()
@@ -398,7 +402,7 @@ fn workspace() -> Res<Workspace> {
             Some(Value::String(_)) => return Err(err("page-url needs page = \"page.html\"".into())),
             _ => return Err(err("page-url: want a link such as \"https://raw.githubusercontent.com/you/app/{ref}/page.html\"".into())),
         };
-        apps.push(AppPkg { package, bin: bin.clone(), meta, permissions, wallets, host, page, page_url });
+        apps.push(AppPkg { package, bin: bin.clone(), meta, permissions, usb, wallets, host, page, page_url });
     }
     Ok(Workspace { root: PathBuf::from(s(&m, "workspace_root")), target_dir: PathBuf::from(s(&m, "target_directory")), apps })
 }
@@ -476,6 +480,9 @@ fn describe(p: &Package) {
     for n in &names {
         println!("    {n}: {}", package::perm_help(n));
     }
+    for (i, e) in m.usb().entries().enumerate() {
+        println!("  usb {i}       {}", package::usb_label(&e));
+    }
     for w in m.wallets() {
         let (title, line) = package::wallet_help(&w);
         println!("  wallet      {} {title}: {line}", package::wallet_path_string(&w));
@@ -519,7 +526,7 @@ fn cmd_build(a: &[String]) -> Res<()> {
             (None, _) => None,
         };
         let elf = compile(&ws, app, a.has("--locked"))?;
-        let p = Package::build(&key, app.meta.clone(), app.permissions, &app.wallets, elf, app.host.clone(), page, page_url.as_deref())
+        let p = Package::build(&key, app.meta.clone(), app.permissions, &app.usb, &app.wallets, elf, app.host.clone(), page, page_url.as_deref())
             .map_err(|e| format!("{}: {e}", app.package))?;
         p.check().map_err(|e| format!("{}: self-check failed: {e}", app.package))?;
         let out = out_dir.join(format!("{}-{}.tfn", app.bin, app.meta.version));
@@ -633,56 +640,94 @@ mod tests {
     }
 }
 
-/// Only USB declarations grant native ports. Each type has its own signed bit.
 fn permissions(meta: &Value) -> Result<u32, String> {
     let names: Vec<_> = match meta.get("permissions") {
         Some(Value::Array(a)) => a.iter().map(|v| v.as_str().unwrap_or("?")).collect(),
         None => Vec::new(),
         _ => return Err("permissions: want a list of names".into()),
     };
-    use tiffin_manifest::perm;
-    let mut bits = package::parse_perms(&names)?;
-    if bits & (perm::FIDO | perm::LEDGER_HID) != 0 {
-        return Err("declare native interfaces in [[package.metadata.tiffin.usb]] using fido-hid or ledger-hid".into());
+    if names.contains(&"usb") {
+        return Err("permissions: usb comes from [[package.metadata.tiffin.usb]] tables".into());
     }
-    if let Some(usb) = meta.get("usb") {
-        for entry in usb.as_array().ok_or("usb: want a list of interface tables")? {
-            let fields = entry.as_object().ok_or("usb: want an interface table")?;
-            if fields.len() != 1 || !fields.contains_key("type") {
-                return Err("usb: only the type field is supported".into());
+    package::parse_perms(&names)
+}
+
+/// The `[[package.metadata.tiffin.usb]]` tables, in order (an app's calls name them by index).
+/// `dir`: the package's directory, where report descriptor files are.
+fn usb_declarations(meta: &Value, dir: &Path) -> Result<package::Usb, String> {
+    let mut usb = package::Usb::default();
+    let Some(tables) = meta.get("usb") else { return Ok(usb) };
+    let tables = tables.as_array().ok_or("usb: want [[package.metadata.tiffin.usb]] tables")?;
+    for (i, t) in tables.iter().enumerate() {
+        let err = |e: String| format!("usb table {}: {e}", i + 1);
+        let fields = t.as_object().ok_or_else(|| err("want a table".into()))?;
+        let [(key, value)] = fields.iter().collect::<Vec<_>>()[..] else {
+            return Err(err("want exactly one of hid, smart-card, ledger".into()));
+        };
+        match (key.as_str(), value) {
+            ("hid", Value::String(name)) => {
+                let d = package::usb_preset(name).ok_or_else(|| err(format!("hid = {name:?}: presets are security-key, keyboard, mouse and media-keys")))?;
+                usb.push_hid(d).map_err(|e| err(package::usb_error(e)))?;
             }
-            let role = fields["type"].as_str().ok_or("usb: type must be a string")?;
-            let bit = match role {
-                "fido-hid" => perm::FIDO,
-                "ledger-hid" => perm::LEDGER_HID,
-                _ => return Err("usb: supported types are fido-hid and ledger-hid".into()),
-            };
-            if bits & bit != 0 {
-                return Err(format!("usb: duplicate declaration for {role}"));
+            ("hid", Value::Object(o)) => {
+                let file = match (o.len(), o.get("report-descriptor")) {
+                    (1, Some(Value::String(f))) => f,
+                    _ => return Err(err("hid: want a preset name or { report-descriptor = \"file\" }".into())),
+                };
+                let path = dir.join(file);
+                let d = std::fs::read(&path).map_err(|e| err(format!("{}: {e}", path.display())))?;
+                usb.push_hid(&d).map_err(|e| err(format!("{file}: {}", package::usb_error(e))))?;
             }
-            bits |= bit;
+            ("smart-card", Value::Object(o)) => {
+                let aid = match (o.len(), o.get("aid")) {
+                    (1, Some(Value::String(a))) => package::parse_hex(a).ok_or_else(|| err(format!("aid {a:?}: want hex digits")))?,
+                    _ => return Err(err("smart-card: want { aid = \"A000000308\" }".into())),
+                };
+                usb.push_smart_card(&aid).map_err(|e| err(package::usb_error(e)))?;
+            }
+            ("ledger", Value::Bool(true)) => usb.push_ledger().map_err(|e| err(package::usb_error(e)))?,
+            _ => return Err(err(format!("{key}: want hid = \"keyboard\", hid = {{ report-descriptor = \"file\" }}, smart-card = {{ aid = \"…\" }} or ledger = true"))),
         }
     }
-    Ok(bits)
+    Ok(usb)
 }
 
 #[test]
-fn signed_usb_roles() {
+fn usb_tables() {
+    use package::{Class, Kind};
     use serde_json::json;
-    let both = json!({"permissions":["usb-frames"],"usb":[{"type":"fido-hid"},{"type":"ledger-hid"}]});
-    use tiffin_manifest::perm;
-    assert_eq!(permissions(&both).unwrap(), perm::USB_FRAMES | perm::FIDO | perm::LEDGER_HID);
-    assert_eq!(permissions(&json!({})).unwrap(), 0);
+    let dir = std::env::temp_dir().join(format!("cargo-tiffin-usb-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("vendor.bin"), [
+        0x06, 0x00, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x40, 0x81, 0x02,
+        0x95, 0x40, 0x91, 0x02, 0xC0,
+    ])
+    .unwrap();
+    let all = json!({"usb":[{"hid":"fido"},{"hid":{"report-descriptor":"vendor.bin"}},{"smart-card":{"aid":"a0 00 00 03 08"}},{"ledger":true}]});
+    let u = usb_declarations(&all, &dir).unwrap();
+    let got: Vec<_> = u.entries().map(|e| (e.kind, e.class, e.body.len())).collect();
+    assert_eq!(
+        got,
+        [(Kind::Hid, Some(Class::SecurityKey), 34), (Kind::Hid, Some(Class::Vendor), 23), (Kind::SmartCard, None, 5), (Kind::Ledger, None, 0)]
+    );
+    assert!(usb_declarations(&json!({}), &dir).unwrap().is_empty());
     for bad in [
-        json!({"permissions":["fido"]}),
-        json!({"permissions":["ledger-hid"]}),
         json!({"usb":{}}),
-        json!({"usb":["fido-hid"]}),
-        json!({"usb":[{"type":"keyboard"}]}),
-        json!({"usb":[{"type":"ledger-hid","vid":123}]}),
-        json!({"usb":[{"type":"ledger-hid"},{"type":"ledger-hid"}]}),
-        json!({"permissions":["fido"],"usb":[{"type":"fido-hid"}]}),
+        json!({"usb":["keyboard"]}),
+        json!({"usb":[{"hid":"gamepad"}]}),
+        json!({"usb":[{"hid":"keyboard","ledger":true}]}),
+        json!({"usb":[{"type":"fido-hid"}]}),
+        json!({"usb":[{"hid":{"report-descriptor":"missing.bin"}}]}),
+        json!({"usb":[{"smart-card":{"aid":"A0000003"}}]}),
+        json!({"usb":[{"smart-card":{"aid":"zz00000308"}}]}),
+        json!({"usb":[{"ledger":true},{"ledger":true}]}),
+        json!({"usb":[{"ledger":false}]}),
+        json!({"usb":[{"hid":"fido"},{"hid":"fido"}]}),
+        json!({"usb":[{"hid":"mouse"},{"hid":"mouse"},{"hid":"mouse"},{"hid":"mouse"},{"hid":"mouse"}]}),
     ] {
-        assert!(permissions(&bad).is_err());
+        assert!(usb_declarations(&bad, &dir).is_err(), "{bad}");
     }
+    assert!(permissions(&json!({"permissions":["usb"]})).is_err());
+    assert!(permissions(&json!({"permissions":["fido"]})).is_err());
+    std::fs::remove_dir_all(&dir).ok();
 }
