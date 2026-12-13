@@ -633,26 +633,30 @@ mod tests {
     }
 }
 
-/// USB roles use their existing signed permission bits, including on older firmware.
+/// Only USB declarations grant native ports. Each type has its own signed bit.
 fn permissions(meta: &Value) -> Result<u32, String> {
     let names: Vec<_> = match meta.get("permissions") {
         Some(Value::Array(a)) => a.iter().map(|v| v.as_str().unwrap_or("?")).collect(),
         None => Vec::new(),
         _ => return Err("permissions: want a list of names".into()),
     };
+    use tiffin_manifest::perm;
     let mut bits = package::parse_perms(&names)?;
+    if bits & (perm::FIDO | perm::LEDGER_HID) != 0 {
+        return Err("declare native interfaces in [[package.metadata.tiffin.usb]] using fido-hid or ledger-hid".into());
+    }
     if let Some(usb) = meta.get("usb") {
         for entry in usb.as_array().ok_or("usb: want a list of interface tables")? {
             let fields = entry.as_object().ok_or("usb: want an interface table")?;
             if fields.len() != 1 || !fields.contains_key("type") {
                 return Err("usb: only the type field is supported".into());
             }
-            let role = match fields["type"].as_str() {
-                Some("fido-hid") => "fido",
-                Some("ledger-hid") => "ledger-hid",
+            let role = fields["type"].as_str().ok_or("usb: type must be a string")?;
+            let bit = match role {
+                "fido-hid" => perm::FIDO,
+                "ledger-hid" => perm::LEDGER_HID,
                 _ => return Err("usb: supported types are fido-hid and ledger-hid".into()),
             };
-            let bit = package::parse_perms(&[role])?;
             if bits & bit != 0 {
                 return Err(format!("usb: duplicate declaration for {role}"));
             }
@@ -666,10 +670,12 @@ fn permissions(meta: &Value) -> Result<u32, String> {
 fn signed_usb_roles() {
     use serde_json::json;
     let both = json!({"permissions":["usb-frames"],"usb":[{"type":"fido-hid"},{"type":"ledger-hid"}]});
-    let legacy = json!({"permissions":["usb-frames","fido","ledger-hid"]});
-    assert_eq!(permissions(&both).unwrap(), permissions(&legacy).unwrap());
+    use tiffin_manifest::perm;
+    assert_eq!(permissions(&both).unwrap(), perm::USB_FRAMES | perm::FIDO | perm::LEDGER_HID);
     assert_eq!(permissions(&json!({})).unwrap(), 0);
     for bad in [
+        json!({"permissions":["fido"]}),
+        json!({"permissions":["ledger-hid"]}),
         json!({"usb":{}}),
         json!({"usb":["fido-hid"]}),
         json!({"usb":[{"type":"keyboard"}]}),
