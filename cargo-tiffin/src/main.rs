@@ -343,12 +343,7 @@ fn workspace() -> Res<Workspace> {
             Some(v) => v.as_u64().filter(|&v| v > 0 && v <= u32::MAX as u64).ok_or_else(|| err("app-version: want 1..2^32".into()))? as u32,
             None => package::app_version(&version).map_err(err)?,
         };
-        let perms: Vec<String> = match b.get("permissions") {
-            Some(Value::Array(a)) => a.iter().map(|v| v.as_str().unwrap_or("?").to_string()).collect(),
-            None => Vec::new(),
-            _ => return Err(err("permissions: want a list of names".into())),
-        };
-        let permissions = package::parse_perms(&perms).map_err(err)?;
+        let permissions = permissions(b).map_err(err)?;
         let wallets = match b.get("wallets") {
             Some(Value::Array(a)) => a
                 .iter()
@@ -635,5 +630,53 @@ mod tests {
         let v = format!("^{}.{}", env!("CARGO_PKG_VERSION_MAJOR"), env!("CARGO_PKG_VERSION_MINOR"));
         assert_eq!(super::install_args(), format!("cargo-tiffin --version {v}"));
         assert_eq!(super::sdk_version(), v[1..]);
+    }
+}
+
+/// USB roles use their existing signed permission bits, including on older firmware.
+fn permissions(meta: &Value) -> Result<u32, String> {
+    let names: Vec<_> = match meta.get("permissions") {
+        Some(Value::Array(a)) => a.iter().map(|v| v.as_str().unwrap_or("?")).collect(),
+        None => Vec::new(),
+        _ => return Err("permissions: want a list of names".into()),
+    };
+    let mut bits = package::parse_perms(&names)?;
+    if let Some(usb) = meta.get("usb") {
+        for entry in usb.as_array().ok_or("usb: want a list of interface tables")? {
+            let fields = entry.as_object().ok_or("usb: want an interface table")?;
+            if fields.len() != 1 || !fields.contains_key("type") {
+                return Err("usb: only the type field is supported".into());
+            }
+            let role = match fields["type"].as_str() {
+                Some("fido-hid") => "fido",
+                Some("ledger-hid") => "ledger-hid",
+                _ => return Err("usb: supported types are fido-hid and ledger-hid".into()),
+            };
+            let bit = package::parse_perms(&[role])?;
+            if bits & bit != 0 {
+                return Err(format!("usb: duplicate declaration for {role}"));
+            }
+            bits |= bit;
+        }
+    }
+    Ok(bits)
+}
+
+#[test]
+fn signed_usb_roles() {
+    use serde_json::json;
+    let both = json!({"permissions":["usb-frames"],"usb":[{"type":"fido-hid"},{"type":"ledger-hid"}]});
+    let legacy = json!({"permissions":["usb-frames","fido","ledger-hid"]});
+    assert_eq!(permissions(&both).unwrap(), permissions(&legacy).unwrap());
+    assert_eq!(permissions(&json!({})).unwrap(), 0);
+    for bad in [
+        json!({"usb":{}}),
+        json!({"usb":["fido-hid"]}),
+        json!({"usb":[{"type":"keyboard"}]}),
+        json!({"usb":[{"type":"ledger-hid","vid":123}]}),
+        json!({"usb":[{"type":"ledger-hid"},{"type":"ledger-hid"}]}),
+        json!({"permissions":["fido"],"usb":[{"type":"fido-hid"}]}),
+    ] {
+        assert!(permissions(&bad).is_err());
     }
 }

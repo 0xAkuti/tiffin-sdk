@@ -291,8 +291,8 @@ impl App {
     }
 
     /// Next 64-byte report from the host on the FIDO HID interface (CTAPHID), waiting up to
-    /// `timeout_ms` (0: don't wait; `u32::MAX`: for ever). Needs `fido`; the first app that
-    /// uses the interface holds it.
+    /// `timeout_ms` (0: don't wait; `u32::MAX`: for ever). Needs `fido`; the installed provider
+    /// selected at boot holds the interface.
     pub fn fido_recv(&self, timeout_ms: u32) -> Result<[u8; 64], HidError> {
         self.hid_op(wire::OP_FIDO_RECV, timeout_ms, None)
     }
@@ -304,8 +304,8 @@ impl App {
 
     /// Next 64-byte report from the host on the Ledger-compatible HID interface (APDUs in
     /// Ledger's HID framing), waiting up to `timeout_ms` (0: don't wait; `u32::MAX`: for ever).
-    /// Needs `ledger-hid`; the first app that uses the interface holds it. Firmware without the
-    /// interface (built without `ledger-compat`) answers `Denied`.
+    /// Needs `ledger-hid`; only the installed provider selected at boot can use it.
+    /// If the interface is absent the call returns `Denied`.
     pub fn ledger_recv(&self, timeout_ms: u32) -> Result<[u8; 64], HidError> {
         self.hid_op(wire::OP_LEDGER_RECV, timeout_ms, None)
     }

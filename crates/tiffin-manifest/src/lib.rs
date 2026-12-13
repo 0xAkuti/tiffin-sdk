@@ -55,7 +55,7 @@ pub mod perm {
     /// The app may keep small records on the device (`docs/app-data.md`), sealed for it.
     pub const STORAGE: u32 = 1 << 4;
     /// The app gets the Ledger-compatible HID interface (usage page 0xFFA0, APDUs in Ledger's
-    /// HID framing), present only in firmware built with `ledger-compat`. One running app holds it.
+    /// HID framing), selected by the installed app at boot. Changes the device USB identity.
     pub const LEDGER_HID: u32 = 1 << 5;
     // Bits 6 and 7 were the Ethereum and Nostr branches of the seed, now wallet paths
     // ([`super::wallet`]). Unused: a manifest with either is refused.
