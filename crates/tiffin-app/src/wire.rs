@@ -40,13 +40,18 @@ pub const OP_WALLET: usize = 8207;
 /// USB router opcodes (lent page, `PAGE` bytes).
 pub const OP_FRAME_LISTEN: usize = 1280;
 pub const OP_FRAME_REPLY: usize = 1281;
-/// FIDO HID interface and user presence (lent page, `PAGE` bytes; layout in [`hid`]).
-pub const OP_FIDO_RECV: usize = 1283;
-pub const OP_FIDO_SEND: usize = 1284;
+/// User presence (lent page, `PAGE` bytes; layout in [`hid`]). 1283, 1284, 1289 and 1290 were
+/// the FIDO and Ledger interfaces of firmware before 2026.12.13.3, now [`OP_USB_RECV`] and
+/// [`OP_USB_SEND`].
 pub const OP_PRESENCE_WAIT: usize = 1285;
-/// Ledger-compatible HID interface (`hid` page as for FIDO).
-pub const OP_LEDGER_RECV: usize = 1289;
-pub const OP_LEDGER_SEND: usize = 1290;
+/// The USB interfaces the app declares (lent page, layout in [`port`]): reports on a HID
+/// interface or the Ledger channel, by the declaration's index.
+pub const OP_USB_RECV: usize = 1291;
+pub const OP_USB_SEND: usize = 1292;
+/// The app's smart card applets (lent page, layout in [`port`]): the next command APDU for
+/// one of them, and the response to it.
+pub const OP_APDU_RECV: usize = 1293;
+pub const OP_APDU_REPLY: usize = 1294;
 
 /// Every request lends one page of this size.
 pub const PAGE: usize = 4096;
@@ -246,8 +251,8 @@ pub mod data {
     }
 }
 
-/// FIDO HID page (`OP_FIDO_RECV`, `OP_FIDO_SEND`, `OP_PRESENCE_WAIT`): code u32, arg u32,
-/// report[64]. `arg` is a timeout in ms (`OP_FIDO_RECV`: 0 answers at once, `u32::MAX` waits
+/// Presence page (`OP_PRESENCE_WAIT`): code u32, arg u32,
+/// report[64]. `arg` is a timeout in ms (0 answers at once, `u32::MAX` waits
 /// for ever; `OP_PRESENCE_WAIT`: at most 30 s).
 pub mod hid {
     pub const REPORT: usize = 64;
@@ -257,8 +262,8 @@ pub mod hid {
     pub const WAIT: u32 = 0;
     pub const OK: u32 = 1;
     pub const TIMEOUT: u32 = 2;
-    /// No `fido` / `user-presence`, another app holds the FIDO interface, or the app is
-    /// being unloaded.
+    /// No `user-presence`, not an interface this app was given at boot, or the app is being
+    /// unloaded.
     pub const DENIED: u32 = 3;
     /// USB is not connected (for example, PROG is held down).
     pub const HANGUP: u32 = 4;
@@ -284,6 +289,37 @@ pub mod hid {
     }
 
     pub fn read(p: &[u8]) -> (u32, [u8; REPORT]) { (super::u32_at(p, 0), p[DATA..LEN].try_into().unwrap()) }
+}
+
+/// Port page (`OP_USB_*`, `OP_APDU_*`): code u32 (as [`hid`], and [`port::TOO_LONG`]), arg u32
+/// (a receive's timeout in ms: 0 answers at once, `u32::MAX` waits for ever), index u16 (the
+/// declaration: which `[[package.metadata.tiffin.usb]]` table, counted from 0), len u16, data.
+/// A received APDU comes with the index of the applet the computer selected.
+pub mod port {
+    pub const INDEX: usize = 8;
+    pub const DATA: usize = 12;
+    /// Most bytes of a report or an APDU, either way: a short APDU's 261 command bytes or 258
+    /// response bytes fit.
+    pub const MAX_DATA: usize = 512;
+    pub const LEN: usize = DATA + MAX_DATA;
+    /// A report longer than the interface's, or an APDU longer than `MAX_DATA`.
+    pub const TOO_LONG: u32 = 7;
+
+    pub fn write(p: &mut [u8], code: u32, arg: u32, index: u16, data: &[u8]) {
+        let n = data.len().min(MAX_DATA);
+        p[..LEN].fill(0);
+        p[0..4].copy_from_slice(&code.to_le_bytes());
+        p[4..8].copy_from_slice(&arg.to_le_bytes());
+        p[INDEX..INDEX + 2].copy_from_slice(&index.to_le_bytes());
+        p[INDEX + 2..DATA].copy_from_slice(&(n as u16).to_le_bytes());
+        p[DATA..DATA + n].copy_from_slice(&data[..n]);
+    }
+
+    /// Code, arg, index and data (its length capped at `MAX_DATA`).
+    pub fn read(p: &[u8]) -> (u32, u32, u16, &[u8]) {
+        let n = (u16::from_le_bytes([p[INDEX + 2], p[INDEX + 3]]) as usize).min(MAX_DATA);
+        (super::u32_at(p, 0), super::u32_at(p, 4), u16::from_le_bytes([p[INDEX], p[INDEX + 1]]), &p[DATA..DATA + n])
+    }
 }
 
 /// Frame page (`OP_FRAME_LISTEN` / `OP_FRAME_REPLY`): status u32, payload_len u32, seq u32,
@@ -323,6 +359,18 @@ pub mod frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn port_layout() {
+        let mut p = [0xAAu8; 600];
+        port::write(&mut p, hid::WAIT, 2000, 3, &[1, 2, 3]);
+        assert_eq!(&p[..16], &[0, 0, 0, 0, 0xD0, 7, 0, 0, 3, 0, 3, 0, 1, 2, 3, 0]);
+        assert_eq!(port::read(&p), (hid::WAIT, 2000, 3, &[1u8, 2, 3][..]));
+        assert_eq!(p[port::LEN], 0xAA);
+        // a length past the page is capped
+        p[10..12].copy_from_slice(&9999u16.to_le_bytes());
+        assert_eq!(port::read(&p).3.len(), port::MAX_DATA);
+    }
 
     #[test]
     fn hid_and_p256_layouts() {

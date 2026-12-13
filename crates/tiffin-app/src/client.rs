@@ -3,7 +3,7 @@
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::wire::{self, frame, hid, key_op, p256_op, random_op, seal_op};
-use crate::{Approval, DataError, FrameError, HidError, Identity, KeyError};
+use crate::{Approval, DataError, FrameError, HidError, Identity, KeyError, Received};
 
 /// One page lent to a service. Zeroed and unmapped on drop: pages carry keys and secrets.
 struct Page(xous::MemoryRange);
@@ -290,29 +290,46 @@ impl App {
         }
     }
 
-    /// Next 64-byte report from the host on the FIDO HID interface (CTAPHID), waiting up to
-    /// `timeout_ms` (0: don't wait; `u32::MAX`: for ever). Needs `fido`; the installed provider
-    /// selected at boot holds the interface.
-    pub fn fido_recv(&self, timeout_ms: u32) -> Result<[u8; 64], HidError> {
-        self.hid_op(wire::OP_FIDO_RECV, timeout_ms, None)
+    fn port_op(&self, op: usize, timeout_ms: u32, index: u16, data: &[u8]) -> Result<Received, HidError> {
+        if data.len() > wire::port::MAX_DATA {
+            return Err(HidError::TooLong);
+        }
+        let mut p = Page::new().map_err(|_| HidError::NoAnswer)?;
+        wire::port::write(p.bytes(), hid::WAIT, timeout_ms, index, data);
+        p.lend_mut(self.usb, op).map_err(|_| HidError::NoAnswer)?;
+        let (code, _, index, out) = wire::port::read(p.bytes());
+        if let Some(e) = HidError::from_word(code) {
+            return Err(e);
+        }
+        Ok(Received::new(index as usize, out))
     }
 
-    /// Sends one 64-byte report to the host on the FIDO HID interface. Needs `fido`.
-    pub fn fido_send(&self, report: &[u8; 64]) -> Result<(), HidError> {
-        self.hid_op(wire::OP_FIDO_SEND, 0, Some(report)).map(|_| ())
+    /// The next report the computer sent on USB declaration `index` (a HID interface's output
+    /// report, or 64 bytes of the Ledger channel), waiting up to `timeout_ms` (0: don't wait;
+    /// `u32::MAX`: for ever). `index` counts the app's `[[package.metadata.tiffin.usb]]` tables
+    /// from 0. Only an installed app gets its interfaces, as the device set them up at boot.
+    pub fn usb_recv(&self, index: usize, timeout_ms: u32) -> Result<Received, HidError> {
+        self.port_op(wire::OP_USB_RECV, timeout_ms, index as u16, &[])
     }
 
-    /// Next 64-byte report from the host on the Ledger-compatible HID interface (APDUs in
-    /// Ledger's HID framing), waiting up to `timeout_ms` (0: don't wait; `u32::MAX`: for ever).
-    /// Needs `ledger-hid`; only the installed provider selected at boot can use it.
-    /// If the interface is absent the call returns `Denied`.
-    pub fn ledger_recv(&self, timeout_ms: u32) -> Result<[u8; 64], HidError> {
-        self.hid_op(wire::OP_LEDGER_RECV, timeout_ms, None)
+    /// Sends one report to the computer on USB declaration `index`: an input report of the HID
+    /// interface (its report ID first, if it has them; at most 64 bytes), or 64 bytes of the
+    /// Ledger channel.
+    pub fn usb_send(&self, index: usize, report: &[u8]) -> Result<(), HidError> {
+        self.port_op(wire::OP_USB_SEND, 0, index as u16, report).map(|_| ())
     }
 
-    /// Sends one 64-byte report to the host on the Ledger-compatible HID interface.
-    pub fn ledger_send(&self, report: &[u8; 64]) -> Result<(), HidError> {
-        self.hid_op(wire::OP_LEDGER_SEND, 0, Some(report)).map(|_| ())
+    /// The next command APDU for one of the app's smart card applets, waiting up to
+    /// `timeout_ms`. `Received::index` is the applet's declaration the computer selected; its
+    /// `SELECT` comes first, so the app can answer it. Answer every APDU with
+    /// [`apdu_reply`](Self::apdu_reply), the status word last.
+    pub fn apdu_recv(&self, timeout_ms: u32) -> Result<Received, HidError> {
+        self.port_op(wire::OP_APDU_RECV, timeout_ms, 0, &[])
+    }
+
+    /// The response APDU to the last command: data, then the status word (at most 258 bytes).
+    pub fn apdu_reply(&self, response: &[u8]) -> Result<(), HidError> {
+        self.port_op(wire::OP_APDU_REPLY, 0, 0, response).map(|_| ())
     }
 
     /// Waits up to `timeout_ms` (at most 30 s) for the user to touch the device's touch pad

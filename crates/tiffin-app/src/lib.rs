@@ -9,7 +9,9 @@
 //! - **sealed storage**: [`App::seal`] encrypts a secret so that only this app on this device
 //!   can decrypt it with [`App::unseal`];
 //! - **USB frames** from host programs, routed by app id: [`App::serve`], or
-//!   [`App::listen`] and [`App::reply`].
+//!   [`App::listen`] and [`App::reply`];
+//! - **USB interfaces of its own**, declared in `Cargo.toml` (a security key, a keyboard, a
+//!   smart card applet): [`App::usb_recv`], [`App::usb_send`], [`App::apdu_recv`].
 //!
 //! ```ignore (runs on the device only)
 //! fn main() -> ! {
@@ -168,14 +170,17 @@ impl KeyError {
     }
 }
 
-/// Why a FIDO HID or user-presence call failed.
+/// Why a USB interface, smart card or user-presence call failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HidError {
     /// Nothing arrived in time (receive), or no press in time (presence).
     Timeout,
-    /// No `fido` / `user-presence` permission, another app holds the FIDO interface, or the
+    /// No `user-presence` permission, an interface the device didn't give this app at boot
+    /// (another app declares it too, no endpoints were left, or the app runs from RAM), or the
     /// app is being unloaded.
     Denied,
+    /// A report longer than the interface's, or an APDU that doesn't fit.
+    TooLong,
     /// USB is not connected: the report was not sent. On a Dabao a PROG press disconnects USB
     /// until it is released; the host sends its request again afterwards.
     Hangup,
@@ -197,9 +202,42 @@ impl HidError {
             wire::hid::HANGUP => Some(Self::Hangup),
             wire::hid::BUSY => Some(Self::Busy),
             wire::hid::REFUSED => Some(Self::Refused),
+            wire::port::TOO_LONG => Some(Self::TooLong),
             _ => Some(Self::NoAnswer),
         }
     }
+}
+
+/// A report or an APDU from the computer ([`App::usb_recv`], [`App::apdu_recv`]).
+#[derive(Clone)]
+pub struct Received {
+    /// The USB declaration it came on: for an APDU, the applet the computer selected.
+    pub index: usize,
+    len: usize,
+    bytes: [u8; wire::port::MAX_DATA],
+}
+
+impl Received {
+    #[cfg_attr(not(target_os = "xous"), allow(dead_code))]
+    pub(crate) fn new(index: usize, data: &[u8]) -> Self {
+        let mut r = Received { index, len: data.len(), bytes: [0; wire::port::MAX_DATA] };
+        r.bytes[..data.len()].copy_from_slice(data);
+        r
+    }
+
+    /// Its bytes.
+    pub fn data(&self) -> &[u8] { &self.bytes[..self.len] }
+}
+
+impl core::fmt::Debug for Received {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // contents can be secret (an APDU with a PIN)
+        f.debug_struct("Received").field("index", &self.index).field("len", &self.len).finish_non_exhaustive()
+    }
+}
+
+impl Drop for Received {
+    fn drop(&mut self) { self.bytes.fill(0) }
 }
 
 /// How the owner approved a wait that a touch window may cover
