@@ -390,6 +390,18 @@ fn workspace() -> Res<Workspace> {
                 host[key] = v.clone();
             }
         }
+        match b.get("icon") {
+            None => {}
+            Some(Value::String(f)) => {
+                let path = Path::new(&s(&p, "manifest_path")).with_file_name("").join(f);
+                let svg = std::fs::read_to_string(&path).map_err(|e| err(format!("icon: {}: {e}", path.display())))?;
+                host["icon"] = svg.trim().into();
+            }
+            _ => return Err(err("icon: want the file of the app's icon, such as \"icon.svg\"".into())),
+        }
+        if let Some(c) = b.get("color") {
+            host["color"] = c.clone();
+        }
         package::cli::validate_host(&host).map_err(err)?;
         let page = match b.get("page") {
             None => None,
@@ -467,6 +479,9 @@ fn describe(p: &Package) {
     }
     if p.host.get("screen").is_some() {
         println!("  screen      yes (tiffin tui)");
+    }
+    if let Some(i) = p.host["icon"].as_str() {
+        println!("  icon        {} bytes{}", i.len(), p.host["color"].as_str().map(|c| format!(", on {c}")).unwrap_or_default());
     }
     if let Some(a) = p.host["adapter"].as_str() {
         println!("  adapter     {a}");
@@ -610,6 +625,12 @@ fn cmd_index(a: &[String]) -> Res<()> {
         });
         if !p.meta.homepage.is_empty() {
             e["homepage"] = p.meta.homepage.clone().into();
+        }
+        // the store shows the icon before anyone downloads the package
+        for k in ["icon", "color"] {
+            if let Some(v) = p.host.get(k) {
+                e[k] = v.clone();
+            }
         }
         // the name people see for the developer key: the index vouches for it
         let named = a.get("--developer-name").or_else(|| p.host["developer"].as_str());

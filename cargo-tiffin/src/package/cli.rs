@@ -313,6 +313,12 @@ pub fn validate_host(host: &Value) -> Result<(), String> {
         }
         short(Some(d), "developer", 48)?;
     }
+    if let Some(i) = o.get("icon") {
+        super::icon::check(i.as_str().ok_or("icon: want the SVG's text")?)?;
+    }
+    if let Some(c) = o.get("color") {
+        super::icon::check_color(c.as_str().unwrap_or(""))?;
+    }
     if let Some(a) = o.get("adapter") {
         if !a.as_str().is_some_and(|a| ADAPTERS.contains(&a)) {
             return Err(format!("adapter: one of {}", ADAPTERS.join(", ")));

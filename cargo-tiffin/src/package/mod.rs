@@ -19,6 +19,7 @@
 
 pub mod cli;
 pub mod elf;
+pub mod icon;
 
 use std::io::{Read, Write};
 
