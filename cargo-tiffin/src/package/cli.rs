@@ -116,6 +116,7 @@ pub fn validate(cli: &Value) -> Result<(), String> {
             _ => return Err(format!("{what}.args: want up to {MAX_ARGS}")),
         };
         let mut names = BTreeSet::new();
+        let mut many = None;
         for (i, a) in args.iter().enumerate() {
             let an = a.get("name").and_then(Value::as_str).filter(|n| field_ok(n));
             let an = an.ok_or_else(|| format!("{what}.args: each needs a name such as \"account\""))?;
@@ -150,6 +151,9 @@ pub fn validate(cli: &Value) -> Result<(), String> {
             if flag("many") && (flag("option") || i != args.len() - 1 || ty != "text") {
                 return Err(format!("{aw}: only the last argument, a text one, can take many values"));
             }
+            if flag("many") {
+                many = Some(an.to_string());
+            }
             if a.get("filter").is_some() && !flag("many") {
                 return Err(format!("{aw}.filter: only an argument with many = true filters the reply"));
             }
@@ -168,6 +172,9 @@ pub fn validate(cli: &Value) -> Result<(), String> {
                     if enc != "u64" && enc != "i64" {
                         return Err(format!("{what}.request: @now (the time) goes in u64 or i64"));
                     }
+                }
+                Value::String(s) if many.as_ref() == Some(s) => {
+                    return Err(format!("{what}.request: {s:?} takes many values, which only filter the reply"))
                 }
                 Value::String(s) if names.contains(s) => {}
                 Value::String(s) => return Err(format!("{what}.request: {s:?} is not an argument")),
@@ -356,6 +363,13 @@ mod tests {
 
     #[test]
     fn a_good_one() { validate(&notes()).unwrap(); }
+
+    #[test]
+    fn many_values_are_not_sent() {
+        let mut cli = notes();
+        cli["commands"][1]["request"] = json!([{"u8": 2}, {"bytes": "names"}]);
+        assert!(validate(&cli).unwrap_err().contains("only filter the reply"));
+    }
 
     #[test]
     fn screens() {
