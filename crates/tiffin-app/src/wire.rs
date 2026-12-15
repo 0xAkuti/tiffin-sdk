@@ -22,6 +22,8 @@ pub const KECCAK_JOB: usize = 6;
 pub const MAX_KECCAK_STEPS: usize = 4;
 /// Most chains of one request.
 pub const MAX_KECCAK_JOBS: usize = 1024;
+/// Keccak service, firmware 2026.12.15.1 on: chains of hashes of 20-byte nodes (`docs/app-abi.md`).
+pub const OP_KECCAK_CHAINS_20: usize = 2;
 
 /// Key service opcodes (lent page, `PAGE` bytes).
 pub const OP_WHOAMI: usize = 8192;

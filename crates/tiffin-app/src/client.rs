@@ -478,14 +478,24 @@ impl Keccak {
 
     /// The first `n` chains, of `steps` hashes (1-4): the first two lanes of the last one's result are put into
     /// the first two of the job. `false`: the firmware doesn't do this, and all is as it was.
-    pub fn run(&mut self, n: usize, steps: usize) -> bool {
+    pub fn run(&mut self, n: usize, steps: usize) -> bool { self.chained(wire::OP_KECCAK_CHAINS, n, steps) }
+
+    /// As [`run`](Self::run), for hashes of a 20-byte node from byte 42 on (after a 20-byte key and a 22-byte
+    /// address, as SPHINCS+'s with compressed addresses). A later hash has lanes 3 to 7 from the head, from its
+    /// lane 25 on (5 for each). The job's first five lanes are XORed into lanes 3 to 7 of the first hash's
+    /// state; in a later hash, its first two into lanes 3 and 4, and the result before's first 20 bytes into
+    /// bytes 42 to 61. The last result's 20 bytes replace the job's lanes 2 to 4 as they would be XORed into
+    /// lanes 5 to 7 (from byte 2 of lane 2 on). `false`: the firmware doesn't do this, and all is as it was.
+    pub fn run20(&mut self, n: usize, steps: usize) -> bool { self.chained(wire::OP_KECCAK_CHAINS_20, n, steps) }
+
+    fn chained(&mut self, op: usize, n: usize, steps: usize) -> bool {
         let Some(cid) = self.connect() else { return false };
         let n = n.min(self.chains().1.len()).min(wire::MAX_KECCAK_JOBS);
         let len = ((wire::KECCAK_HEAD + n * wire::KECCAK_JOB) * size_of::<u64>()).next_multiple_of(wire::PAGE);
         // safety: the first pages of the mapping
         let Ok(part) = (unsafe { xous::MemoryRange::new(self.mem.as_ptr() as usize, len) }) else { return false };
         let m = xous::Message::new_lend_mut(
-            wire::OP_KECCAK_CHAINS,
+            op,
             part,
             xous::MemoryAddress::new(steps.clamp(1, wire::MAX_KECCAK_STEPS)),
             xous::MemorySize::new(n),
